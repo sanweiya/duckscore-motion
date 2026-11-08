@@ -3,7 +3,7 @@
  *
  * The UI is bundled from `../src` + `../core`, and the alphaTab runtime assets
  * are copied from `../vendor` so the result is a plain static directory that
- * any server (or, later, Electron) can host.
+ * any static server can host.
  */
 import { build } from 'esbuild';
 import { cp, mkdir, rm } from 'node:fs/promises';

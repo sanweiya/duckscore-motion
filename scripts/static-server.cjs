@@ -1,9 +1,8 @@
 /**
  * Minimal static file handler for the app's static directory (no dependencies).
  *
- * Shared by two hosts so web and desktop never diverge in serving behaviour:
- * - `scripts/serve.mjs` (CLI: `npm start` / `npm run serve`, plus optional TLS)
- * - `desktop/main.cjs` (Electron window, ephemeral 127.0.0.1 port)
+ * Used by `scripts/serve.mjs` (`npm start` / `npm run serve`, plus optional TLS)
+ * and by the LAN test server, so both share one request-handling implementation.
  *
  * The app needs a real http origin: alphaTab fetches its worker script, fonts
  * and soundfont, and WebCodecs/workers/clipboard all prefer a secure context.

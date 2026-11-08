@@ -5,8 +5,7 @@
  * and soundfont, and WebCodecs/workers/clipboard all prefer a secure context.
  * `http://127.0.0.1` counts as secure in Chromium, so plain http is enough.
  *
- * The request handler is shared with the Electron shell
- * (`desktop/main.cjs` requires `./static-server.cjs` too).
+ * The request handler lives in `./static-server.cjs`.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
