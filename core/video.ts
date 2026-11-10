@@ -1187,9 +1187,11 @@ export function paintVideoFrame(
     let creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
     let creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
     if (singleLine && score.standardNotation && score.tablature) {
-      // Under the first note of the tab staff, clear of the numbers.
+      // Under the tab staff, aligned with the first note. `bottom` is the
+      // staff-line bottom of the whole system (both staves), so the mark clears
+      // the tablature numbers instead of landing under the notation staff.
       creditLeft = surfaceX(creditAnchor.firstNoteX);
-      creditTop = surfaceY(creditAnchor.firstNoteBottom) + gap * 0.6;
+      creditTop = surfaceY(creditAnchor.bottom) + gap * 0.5;
     } else if (horizontal) {
       // Above the bars that open the horizontal view.
       creditLeft = surfaceX(creditAnchor.secondBarX);
