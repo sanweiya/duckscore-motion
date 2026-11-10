@@ -1277,8 +1277,19 @@ export function paintVideoFrame(
       ctx.stroke();
 
       // A thin highlight through the center gives the playhead a lit-from-within
-      // look without adding a dot or a bar wash.
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(opacity * 0.48).toFixed(3)})`;
+      // look without adding a dot or a bar wash. It fades at both ends like the
+      // core: a flat white stroke reads as a hard wire on dark surfaces.
+      const highlightAlpha = opacity * 0.48;
+      const highlight = ctx.createLinearGradient(0, top, 0, bottom);
+      const white = (alpha: number) => `rgba(255, 255, 255, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+      highlight.addColorStop(0, white(0));
+      highlight.addColorStop(0.12, white(highlightAlpha * 0.58));
+      highlight.addColorStop(0.34, white(highlightAlpha * 0.96));
+      highlight.addColorStop(0.5, white(highlightAlpha));
+      highlight.addColorStop(0.66, white(highlightAlpha * 0.96));
+      highlight.addColorStop(0.88, white(highlightAlpha * 0.58));
+      highlight.addColorStop(1, white(0));
+      ctx.strokeStyle = highlight;
       ctx.lineWidth = Math.max(0.6, lineWidth * 0.34);
       ctx.stroke();
     } else {
