@@ -1178,40 +1178,48 @@ export function paintVideoFrame(
     ? (score.notationCreditDark ?? score.notationCredit)
     : score.notationCredit;
   const creditAnchor = score.creditAnchor;
-  if (notationCredit && creditAnchor) {
+  if (notationCredit) {
     // Surface unit = canvas scale × alphaTab display scale. The Zoom setting
     // only changes the latter, so both size and spacing must include it.
     const unit = scale * (score.notationScale ?? 1);
     const adjust = layout.credit ?? DEFAULT_CREDIT;
-    // 15 surface units: the mark's ink is ~12/18 of its viewBox, so ~10 units of
-    // text — the same size as alphaTab's built-in 10px attribution text and the
-    // tablature numbers.
     const creditHeight = Math.max(4, 15 * unit * adjust.scale);
     const creditWidth = creditHeight * NOTATION_BY_ASPECT;
     const surfaceX = (value: number) => drawX + value * scale;
     const surfaceY = (value: number) => drawY + value * scale;
     const gap = 6 * unit;
-    let creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
-    let creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
+    const inset = 10 * unit;
+    let creditLeft = 0;
+    let creditTop = 0;
+    let visible = true;
     if (singleLine && score.standardNotation && score.tablature) {
-      // Under the tab staff, aligned with the first note. `bottom` is the
-      // staff-line bottom of the whole system (both staves), so the mark clears
-      // the tablature numbers instead of landing under the notation staff.
-      creditLeft = surfaceX(creditAnchor.firstNoteX);
-      creditTop = surfaceY(creditAnchor.bottom) + gap;
+      // Pinned to the frame (bottom-left): every single-line page has to show
+      // the mark in the same place instead of dragging it along with the score.
+      creditLeft = marginX + inset;
+      creditTop = scoreTop + scoreH - creditHeight - inset;
     } else if (horizontal) {
-      // Above the bars that open the horizontal view.
-      creditLeft = surfaceX(creditAnchor.secondBarX);
-      creditTop = surfaceY(creditAnchor.top) + gap * 0.5;
+      // The camera pans sideways, so pin the mark horizontally to the frame;
+      // vertically keep it just above the staff instead of at the paper edge.
+      creditLeft = marginX + scoreW - creditWidth - inset;
+      creditTop = Math.max(scoreTop + inset * 0.5, drawY - creditHeight - gap * 0.5);
     } else if (singleLine) {
-      // Tab-only single line: above the line, top-right — the same spot the
-      // page layout uses (inside the band it would sit on the numbers).
+      // Tab-only single line: pinned to the frame's top-right so every page
+      // shows the mark in the same place while the camera switches lines.
+      creditLeft = marginX + scoreW - creditWidth - inset;
+      creditTop = scoreTop + inset * 0.5;
+    } else if (creditAnchor) {
+      // Page layout: the paper scrolls as one, so the built-in spot above the
+      // first line is kept (it scrolls away with the page).
+      creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
       creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
+    } else {
+      visible = false;
     }
-    // Manual nudge from the studio panel, in logo-height units.
-    creditLeft += adjust.dx * creditHeight;
-    creditTop += adjust.dy * creditHeight;
-    ctx.drawImage(notationCredit, creditLeft, creditTop, creditWidth, creditHeight);
+    if (visible) {
+      creditLeft += adjust.dx * creditHeight;
+      creditTop += adjust.dy * creditHeight;
+      ctx.drawImage(notationCredit, creditLeft, creditTop, creditWidth, creditHeight);
+    }
   }
 
   if (frame.cursor) {
