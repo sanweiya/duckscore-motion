@@ -1356,7 +1356,7 @@ export function VideoStudio(props: VideoStudioProps): any {
                         id="gsp-vs-cursor-length"
                         type="range"
                         min={0}
-                        max={100}
+                        max={200}
                         step={5}
                         value={Math.round((cursorAppearance.length ?? DEFAULT_CURSOR_STYLE.length) * 100)}
                         onChange={(event) => setCursorAppearance((current) => ({ ...current, length: Number(event.target.value) / 100 }))}

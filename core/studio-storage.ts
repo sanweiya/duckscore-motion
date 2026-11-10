@@ -197,7 +197,7 @@ function sanitizeCursor(value: unknown): CursorStyle {
     opacity: numberIn(record.opacity, DEFAULT_CURSOR_STYLE.opacity, 0.1, 1),
     effect,
     effectStrength: numberIn(record.effectStrength, DEFAULT_CURSOR_STYLE.effectStrength, 0, 1),
-    length: numberIn(record.length, DEFAULT_CURSOR_STYLE.length, 0, 1),
+    length: numberIn(record.length, DEFAULT_CURSOR_STYLE.length, 0, 2),
     lookahead: (['off', 'conservative', 'normal', 'aggressive'] as const).includes(record.lookahead as any)
       ? record.lookahead as CursorStyle['lookahead']
       : DEFAULT_CURSOR_STYLE.lookahead,

@@ -1233,10 +1233,10 @@ export function paintVideoFrame(
     // height, set by the user, and clamped against the frame width so it stays
     // proportional across aspect ratios without reaching the tempo/effect text
     // the way the visual bounds do.
-    const overshoot = Math.min(1, Math.max(0, style.length ?? DEFAULT_CURSOR_STYLE.length));
+    const overshoot = Math.min(2, Math.max(0, style.length ?? DEFAULT_CURSOR_STYLE.length));
     const padding = Math.max(
       width * 0.006,
-      Math.min(systemH * (0.12 + 0.88 * overshoot), width * 0.055),
+      Math.min(systemH * (0.12 + 1.35 * overshoot), width * 0.25),
     );
     const top = systemY - padding;
     const bottom = systemY + systemH + padding;
