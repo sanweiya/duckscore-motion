@@ -1147,31 +1147,36 @@ export function paintVideoFrame(
   if (bandClipped) ctx.restore();
 
   // Replacement in-score attribution: the official "Notation by alphaTab" mark
-  // instead of alphaTab's built-in glyph (see renderVideoScore). Page layouts
-  // keep the built-in spot above the first line; single-line and horizontal
-  // framings move it inside the visible band so it cannot be clipped.
+  // instead of alphaTab's built-in glyph (see renderVideoScore). The size is
+  // expressed in score-surface units so the mark scales together with the score
+  // (the Zoom setting) and stays close to the tablature/notation text size: the
+  // built-in glyph used a 10px surface text, and this logo's ink is ~12/18 of
+  // its viewBox height.
   const notationCredit = dark
     ? (score.notationCreditDark ?? score.notationCredit)
     : score.notationCredit;
   const creditAnchor = score.creditAnchor;
   if (notationCredit && creditAnchor) {
-    const creditHeight = Math.max(12, Math.round(width * 0.012));
+    const creditHeight = Math.max(5, 12 * scale);
     const creditWidth = creditHeight * NOTATION_BY_ASPECT;
     const surfaceX = (value: number) => drawX + value * scale;
     const surfaceY = (value: number) => drawY + value * scale;
-    let creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth;
-    let creditTop = surfaceY(creditAnchor.top) - creditHeight - 3;
+    // Breathing room around the mark, in surface units, so it never sits on the
+    // staff lines or the tablature numbers.
+    const gap = 8 * scale;
+    let creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * scale;
+    let creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
     if (singleLine && score.standardNotation && score.tablature) {
-      // Under the first note of the tab staff, bottom-left of the line.
+      // Under the first note of the tab staff, clear of the visible line.
       creditLeft = surfaceX(creditAnchor.firstNoteX);
-      creditTop = surfaceY(creditAnchor.bottom) - creditHeight - 2;
+      creditTop = surfaceY(creditAnchor.bottom) + gap * 0.75;
     } else if (horizontal) {
       // Above the bars that open the horizontal view.
       creditLeft = surfaceX(creditAnchor.secondBarX);
-      creditTop = surfaceY(creditAnchor.top) + 2;
+      creditTop = surfaceY(creditAnchor.top) + gap * 0.5;
     } else if (singleLine) {
       // Tab-only single line: top-right of the visible line.
-      creditTop = surfaceY(creditAnchor.top) + 2;
+      creditTop = surfaceY(creditAnchor.top) + gap * 0.5;
     }
     ctx.drawImage(notationCredit, creditLeft, creditTop, creditWidth, creditHeight);
   }
