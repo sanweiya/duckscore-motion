@@ -8,7 +8,7 @@
  */
 import type { AlphaTabApi } from '@coderline/alphatab';
 import { BRAVURA_WOFF2_BASE64 } from './bravura';
-import { loadPoweredByBadge, POWERED_BY_BADGE_ASPECT } from './brand';
+import { loadNotationCredit, loadPoweredByBadge, NOTATION_BY_ASPECT, POWERED_BY_BADGE_ASPECT } from './brand';
 import { applyFontOverrides, secondaryVoiceColor, type FontKey, type FontOverride, type ScoreColors } from './score-style';
 
 export interface VideoTile {
@@ -67,6 +67,24 @@ export interface VideoScore {
   creditBadge?: HTMLImageElement | null;
   /** Dark-surface variant of the official badge. */
   creditBadgeDark?: HTMLImageElement | null;
+  /**
+   * Official "Notation by alphaTab" mark used in place of alphaTab's built-in
+   * in-score attribution (approved in CoderLine/alphaTab#3012).
+   */
+  notationCredit?: HTMLImageElement | null;
+  /** Dark-surface variant of the mark. */
+  notationCreditDark?: HTMLImageElement | null;
+  /** Which staff types are shown; this decides where the mark goes. */
+  standardNotation: boolean;
+  tablature: boolean;
+  /** Surface-space anchors for the replacement mark (see paintVideoFrame). */
+  creditAnchor?: {
+    top: number;
+    bottom: number;
+    lineRight: number;
+    firstNoteX: number;
+    secondBarX: number;
+  } | null;
 }
 
 export interface VideoScoreOptions {
@@ -357,31 +375,15 @@ export async function renderVideoScore(
   };
 
   const api = new alphaTab.AlphaTabApi(host, settings);
-  // alphaTab paints its "♪ alphaTab.net" attribution above the bar returned by
-  // the layout. Horizontal layouts pick the bar at the end of the first viewport
-  // partial, which lands in the middle of a long score (and of the video). Keep
-  // the attribution, but let it close the score at its last bar instead.
+  // alphaTab paints its "♪ alphaTab.net" attribution above the layout. The
+  // maintainers approved swapping it for the official "Notation by alphaTab"
+  // mark (CoderLine/alphaTab#3012), so the built-in glyph is suppressed here
+  // and the replacement is drawn by paintVideoFrame at a layout-aware spot.
+  // Patch only this layout instance: mutating the shared prototype would leak
+  // into every other alphaTab instance in the page (e.g. the main player).
   const rendererLayout = (api as any).renderer?.instance?.layout;
-  if (options.layoutMode === 'horizontal' && rendererLayout
-    && typeof rendererLayout.getAttributionRendererIndex === 'function') {
-    // The attribution is still drawn in full, just anchored to the last bar of
-    // the score instead of the bar where the first viewport partial ends
-    // (which lands in the middle of a long horizontal score). The last bar also
-    // guarantees room to its left, so the text is never clipped by the surface.
-    // Return 0 here to anchor it above the first bar instead.
-    const placeAttribution = (system: any): number => {
-      const bars = system?.staves?.[0]?.barRenderers?.length
-        ?? system?.masterBarsRenderers?.length
-        ?? 0;
-      return bars > 0 ? bars - 1 : 0;
-    };
-    // Patch only this layout instance. Mutating the shared prototype would leak
-    // the re-anchoring into every other alphaTab instance in the page (e.g. the
-    // main player), changing its rendered attribution placement. The layout is
-    // only recreated on a layoutMode change, which never happens inside this
-    // short-lived render api, so the instance patch covers re-renders
-    // (api.render() keeps the existing layout instance).
-    rendererLayout.getAttributionRendererIndex = placeAttribution;
+  if (rendererLayout && typeof rendererLayout.getAttributionRendererIndex === 'function') {
+    rendererLayout.getAttributionRendererIndex = () => -1;
   }
   // The video header already shows title/credits; hide the equivalent block
   // inside the score so page space is used for notation only.
@@ -596,10 +598,33 @@ export async function renderVideoScore(
     }
     if (systems.length === 0) systems.push(...bands);
 
-    const [creditBadge, creditBadgeDark] = await Promise.all([
+    const [creditBadge, creditBadgeDark, notationCredit, notationCreditDark] = await Promise.all([
       loadPoweredByBadge(false),
       loadPoweredByBadge(true),
+      loadNotationCredit(false),
+      loadNotationCredit(true),
     ]);
+    // Surface-space anchors for the replacement mark: the right edge of the
+    // first line (page layout), the first note (single line, both staves) and
+    // the second bar (horizontal layout).
+    const firstSystem = (boundsLookup?.staffSystems ?? [])[0] as any;
+    const firstSystemBars: any[] = firstSystem?.bars ?? [];
+    const firstBarBounds = firstSystemBars[0]?.realBounds;
+    const creditAnchor = firstSystemBars.length > 0 && firstBarBounds
+      ? (() => {
+          const baseY = firstSystem.realBounds?.y ?? firstBarBounds.y;
+          const baseH = firstSystem.realBounds?.h ?? firstBarBounds.h;
+          const right = Math.max(...firstSystemBars.map((bar: any) => bar.realBounds.x + bar.realBounds.w));
+          const noteXs = [...beats.values()].map((bounds) => bounds.x);
+          return {
+            top: baseY + offsetY,
+            bottom: baseY + baseH + offsetY,
+            lineRight: right + offsetX,
+            firstNoteX: (noteXs.length ? Math.min(...noteXs) : firstBarBounds.x) + offsetX,
+            secondBarX: (firstSystemBars[1]?.realBounds.x ?? firstBarBounds.x) + offsetX,
+          };
+        })()
+      : null;
     return {
       tiles,
       width,
@@ -620,6 +645,11 @@ export async function renderVideoScore(
       fonts: options.fonts,
       creditBadge,
       creditBadgeDark,
+      notationCredit,
+      notationCreditDark,
+      standardNotation: options.standardNotation,
+      tablature: options.tablature,
+      creditAnchor,
     };
   } finally {
     api.destroy();
@@ -1115,6 +1145,36 @@ export function paintVideoFrame(
   }
 
   if (bandClipped) ctx.restore();
+
+  // Replacement in-score attribution: the official "Notation by alphaTab" mark
+  // instead of alphaTab's built-in glyph (see renderVideoScore). Page layouts
+  // keep the built-in spot above the first line; single-line and horizontal
+  // framings move it inside the visible band so it cannot be clipped.
+  const notationCredit = dark
+    ? (score.notationCreditDark ?? score.notationCredit)
+    : score.notationCredit;
+  const creditAnchor = score.creditAnchor;
+  if (notationCredit && creditAnchor) {
+    const creditHeight = Math.max(12, Math.round(width * 0.012));
+    const creditWidth = creditHeight * NOTATION_BY_ASPECT;
+    const surfaceX = (value: number) => drawX + value * scale;
+    const surfaceY = (value: number) => drawY + value * scale;
+    let creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth;
+    let creditTop = surfaceY(creditAnchor.top) - creditHeight - 3;
+    if (singleLine && score.standardNotation && score.tablature) {
+      // Under the first note of the tab staff, bottom-left of the line.
+      creditLeft = surfaceX(creditAnchor.firstNoteX);
+      creditTop = surfaceY(creditAnchor.bottom) - creditHeight - 2;
+    } else if (horizontal) {
+      // Above the bars that open the horizontal view.
+      creditLeft = surfaceX(creditAnchor.secondBarX);
+      creditTop = surfaceY(creditAnchor.top) + 2;
+    } else if (singleLine) {
+      // Tab-only single line: top-right of the visible line.
+      creditTop = surfaceY(creditAnchor.top) + 2;
+    }
+    ctx.drawImage(notationCredit, creditLeft, creditTop, creditWidth, creditHeight);
+  }
 
   if (frame.cursor) {
     const { bounds, x } = frame.cursor;
