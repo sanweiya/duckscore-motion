@@ -77,12 +77,19 @@ export interface VideoScore {
   /** Which staff types are shown; this decides where the mark goes. */
   standardNotation: boolean;
   tablature: boolean;
+  /**
+   * alphaTab's display scale (the studio's Zoom). It multiplies glyph sizes
+   * without changing the surface width, so the replacement mark must multiply
+   * by it to stay the same size as the tablature numbers.
+   */
+  notationScale: number;
   /** Surface-space anchors for the replacement mark (see paintVideoFrame). */
   creditAnchor?: {
     top: number;
     bottom: number;
     lineRight: number;
     firstNoteX: number;
+    firstNoteBottom: number;
     secondBarX: number;
   } | null;
 }
@@ -610,17 +617,25 @@ export async function renderVideoScore(
     const firstSystem = (boundsLookup?.staffSystems ?? [])[0] as any;
     const firstSystemBars: any[] = firstSystem?.bars ?? [];
     const firstBarBounds = firstSystemBars[0]?.realBounds;
-    const creditAnchor = firstSystemBars.length > 0 && firstBarBounds
+    // Staff-line bounds instead of the padded partial: the mark must sit right
+    // next to the notation, not next to the empty system padding.
+    const firstBarLine = firstSystemBars[0]?.lineAlignedBounds;
+    const lineBox = firstBarLine && firstBarLine.h > 0 ? firstBarLine : firstBarBounds;
+    const firstBeatModel = (track as any)?.staves?.[0]?.bars?.[0]?.voices?.[0]?.beats?.[0];
+    const firstBeatBounds = firstBeatModel ? boundsLookup?.findBeat(firstBeatModel) : null;
+    const creditAnchor = firstSystemBars.length > 0 && lineBox
       ? (() => {
-          const baseY = firstSystem.realBounds?.y ?? firstBarBounds.y;
-          const baseH = firstSystem.realBounds?.h ?? firstBarBounds.h;
           const right = Math.max(...firstSystemBars.map((bar: any) => bar.realBounds.x + bar.realBounds.w));
           const noteXs = [...beats.values()].map((bounds) => bounds.x);
+          const noteBottom = firstBeatBounds?.realBounds
+            ? firstBeatBounds.realBounds.y + firstBeatBounds.realBounds.h
+            : lineBox.y + lineBox.h;
           return {
-            top: baseY + offsetY,
-            bottom: baseY + baseH + offsetY,
+            top: lineBox.y + offsetY,
+            bottom: lineBox.y + lineBox.h + offsetY,
             lineRight: right + offsetX,
             firstNoteX: (noteXs.length ? Math.min(...noteXs) : firstBarBounds.x) + offsetX,
+            firstNoteBottom: noteBottom + offsetY,
             secondBarX: (firstSystemBars[1]?.realBounds.x ?? firstBarBounds.x) + offsetX,
           };
         })()
@@ -649,6 +664,7 @@ export async function renderVideoScore(
       notationCreditDark,
       standardNotation: options.standardNotation,
       tablature: options.tablature,
+      notationScale: options.layoutMode === 'horizontal' ? 1 : (options.scale ?? 1),
       creditAnchor,
     };
   } finally {
@@ -1157,19 +1173,23 @@ export function paintVideoFrame(
     : score.notationCredit;
   const creditAnchor = score.creditAnchor;
   if (notationCredit && creditAnchor) {
-    const creditHeight = Math.max(5, 12 * scale);
+    // Surface unit = canvas scale × alphaTab display scale. The Zoom setting
+    // only changes the latter, so both size and spacing must include it.
+    const unit = scale * (score.notationScale ?? 1);
+    // 16 surface units: the mark's ink is ~12/18 of its viewBox, so ~10.7 units
+    // of text — the same size as alphaTab's built-in 10px attribution text and
+    // the tablature numbers.
+    const creditHeight = Math.max(4, 16 * unit);
     const creditWidth = creditHeight * NOTATION_BY_ASPECT;
     const surfaceX = (value: number) => drawX + value * scale;
     const surfaceY = (value: number) => drawY + value * scale;
-    // Breathing room around the mark, in surface units, so it never sits on the
-    // staff lines or the tablature numbers.
-    const gap = 8 * scale;
-    let creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * scale;
+    const gap = 6 * unit;
+    let creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
     let creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
     if (singleLine && score.standardNotation && score.tablature) {
-      // Under the first note of the tab staff, clear of the visible line.
+      // Under the first note of the tab staff, clear of the numbers.
       creditLeft = surfaceX(creditAnchor.firstNoteX);
-      creditTop = surfaceY(creditAnchor.bottom) + gap * 0.75;
+      creditTop = surfaceY(creditAnchor.firstNoteBottom) + gap * 0.6;
     } else if (horizontal) {
       // Above the bars that open the horizontal view.
       creditLeft = surfaceX(creditAnchor.secondBarX);
