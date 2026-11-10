@@ -1179,7 +1179,7 @@ export function paintVideoFrame(
     // 16 surface units: the mark's ink is ~12/18 of its viewBox, so ~10.7 units
     // of text — the same size as alphaTab's built-in 10px attribution text and
     // the tablature numbers.
-    const creditHeight = Math.max(4, 16 * unit);
+    const creditHeight = Math.max(4, 15 * unit);
     const creditWidth = creditHeight * NOTATION_BY_ASPECT;
     const surfaceX = (value: number) => drawX + value * scale;
     const surfaceY = (value: number) => drawY + value * scale;
@@ -1191,14 +1191,15 @@ export function paintVideoFrame(
       // staff-line bottom of the whole system (both staves), so the mark clears
       // the tablature numbers instead of landing under the notation staff.
       creditLeft = surfaceX(creditAnchor.firstNoteX);
-      creditTop = surfaceY(creditAnchor.bottom) + gap * 0.5;
+      creditTop = surfaceY(creditAnchor.bottom) + gap;
     } else if (horizontal) {
       // Above the bars that open the horizontal view.
       creditLeft = surfaceX(creditAnchor.secondBarX);
       creditTop = surfaceY(creditAnchor.top) + gap * 0.5;
     } else if (singleLine) {
-      // Tab-only single line: top-right of the visible line.
-      creditTop = surfaceY(creditAnchor.top) + gap * 0.5;
+      // Tab-only single line: above the line, top-right — the same spot the
+      // page layout uses (inside the band it would sit on the numbers).
+      creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
     }
     ctx.drawImage(notationCredit, creditLeft, creditTop, creditWidth, creditHeight);
   }
