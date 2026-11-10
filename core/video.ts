@@ -1178,44 +1178,40 @@ export function paintVideoFrame(
     ? (score.notationCreditDark ?? score.notationCredit)
     : score.notationCredit;
   const creditAnchor = score.creditAnchor;
-  if (notationCredit) {
-    // Surface unit = canvas scale × alphaTab display scale. The Zoom setting
-    // only changes the latter, so both size and spacing must include it.
-    const unit = scale * (score.notationScale ?? 1);
-    const adjust = layout.credit ?? DEFAULT_CREDIT;
-    const creditHeight = Math.max(4, 15 * unit * adjust.scale);
-    const creditWidth = creditHeight * NOTATION_BY_ASPECT;
-    const surfaceX = (value: number) => drawX + value * scale;
-    const surfaceY = (value: number) => drawY + value * scale;
-    const gap = 6 * unit;
-    const inset = 10 * unit;
-    let creditLeft = 0;
-    let creditTop = 0;
-    let visible = true;
-    if (singleLine && score.standardNotation && score.tablature) {
-      // Pinned to the frame (bottom-left): every single-line page has to show
-      // the mark in the same place instead of dragging it along with the score.
-      creditLeft = marginX + inset;
-      creditTop = scoreTop + scoreH - creditHeight - inset;
-    } else if (horizontal) {
-      // The camera pans sideways, so pin the mark horizontally to the frame;
-      // vertically keep it just above the staff instead of at the paper edge.
-      creditLeft = marginX + scoreW - creditWidth - inset;
-      creditTop = Math.max(scoreTop + inset * 0.5, drawY - creditHeight - gap * 0.5);
-    } else if (singleLine) {
-      // Tab-only single line: pinned to the frame's top-right so every page
-      // shows the mark in the same place while the camera switches lines.
-      creditLeft = marginX + scoreW - creditWidth - inset;
-      creditTop = scoreTop + inset * 0.5;
-    } else if (creditAnchor) {
-      // Page layout: the paper scrolls as one, so the built-in spot above the
-      // first line is kept (it scrolls away with the page).
-      creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
-      creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
-    } else {
-      visible = false;
-    }
-    if (visible) {
+  if (notationCredit && creditAnchor) {
+    // Single-line: the mark belongs to the first screen only. Once the camera
+    // jumps to the next line it must not linger somewhere else on screen.
+    const firstLine = !singleLine
+      || frame.systemTop === undefined
+      || Math.abs(frame.systemTop - creditAnchor.top) <= 1;
+    if (firstLine) {
+      const unit = scale * (score.notationScale ?? 1);
+      const adjust = layout.credit ?? DEFAULT_CREDIT;
+      const creditHeight = Math.max(4, 15 * unit * adjust.scale);
+      const creditWidth = creditHeight * NOTATION_BY_ASPECT;
+      const surfaceX = (value: number) => drawX + value * scale;
+      const surfaceY = (value: number) => drawY + value * scale;
+      const gap = 6 * unit;
+      let creditLeft: number;
+      let creditTop: number;
+      if (singleLine && score.standardNotation && score.tablature) {
+        // First screen, under the first note of the tab staff.
+        creditLeft = surfaceX(creditAnchor.firstNoteX);
+        creditTop = surfaceY(creditAnchor.bottom) + gap * 0.5;
+      } else if (singleLine) {
+        // First screen, top-right of the line (same spot as the built-in mark).
+        creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
+        creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
+      } else if (horizontal) {
+        // The bars that open the score; it scrolls away with the camera. Sit
+        // it above the notation so it never lands on tempo/effect markings.
+        creditLeft = surfaceX(creditAnchor.secondBarX);
+        creditTop = surfaceY(creditAnchor.top) - creditHeight - gap * 10;
+      } else {
+        // Page layout: the built-in spot above the first line.
+        creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
+        creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
+      }
       creditLeft += adjust.dx * creditHeight;
       creditTop += adjust.dy * creditHeight;
       ctx.drawImage(notationCredit, creditLeft, creditTop, creditWidth, creditHeight);
