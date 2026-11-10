@@ -65,12 +65,28 @@ export interface ExportSettings {
 
 export type StudioTheme = 'light' | 'dark';
 
+/**
+ * Manual adjustment of the in-score "Notation by alphaTab" mark, relative to
+ * the position and size the layout computes automatically. Offsets are in
+ * multiples of the mark's height, so the same values work at every resolution.
+ */
+export interface CreditAdjust {
+  dx: number;
+  dy: number;
+  scale: number;
+}
+
+/** Neutral adjustment: exactly the automatic position and size. */
+export const DEFAULT_CREDIT: CreditAdjust = { dx: 0, dy: 0, scale: 1 };
+
 export interface StudioSettings {
   aspect: AspectRatio;
   showHeader: boolean;
   showMargins: boolean;
   /** Surface theme of the exported video. The playhead keeps its own colour. */
   theme: StudioTheme;
+  /** Manual nudging of the attribution mark (see CreditAdjust). */
+  credit: CreditAdjust;
 }
 
 export interface AspectSpec {
@@ -143,6 +159,7 @@ export const DEFAULT_STUDIO: StudioSettings = {
   showHeader: true,
   showMargins: false,
   theme: 'light',
+  credit: DEFAULT_CREDIT,
 };
 
 export const DEFAULT_EXPORT: ExportSettings = {

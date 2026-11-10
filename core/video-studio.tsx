@@ -1046,6 +1046,7 @@ export function VideoStudio(props: VideoStudioProps): any {
           singleLine: props.layout.mode === 'pageLine',
           zoom: props.layout.scale,
           theme: props.studio.theme,
+          credit: props.studio.credit,
         },
         audio: soundtrack,
         container: exportSettings.container,
@@ -1514,6 +1515,72 @@ export function VideoStudio(props: VideoStudioProps): any {
                     })}
                   >
                     {t('layout.reset')}
+                  </button>
+                </section>
+
+                <section className="gsp-group">
+                  <h4>{t('studio.creditTitle')}</h4>
+                  <p className="gsp-hint">{t('studio.creditHint')}</p>
+                  <div className="gsp-field">
+                    <label htmlFor="gsp-vs-credit-x">{t('studio.creditX')}</label>
+                    <div className="gsp-inline">
+                      <input
+                        id="gsp-vs-credit-x"
+                        type="range"
+                        min={-30}
+                        max={30}
+                        step={1}
+                        value={Math.round(props.studio.credit.dx * 10)}
+                        onChange={(event) => props.onStudioChange({
+                          ...props.studio,
+                          credit: { ...props.studio.credit, dx: Number(event.target.value) / 10 },
+                        })}
+                      />
+                      <span className="gsp-value">{props.studio.credit.dx.toFixed(1)}</span>
+                    </div>
+                  </div>
+                  <div className="gsp-field">
+                    <label htmlFor="gsp-vs-credit-y">{t('studio.creditY')}</label>
+                    <div className="gsp-inline">
+                      <input
+                        id="gsp-vs-credit-y"
+                        type="range"
+                        min={-30}
+                        max={30}
+                        step={1}
+                        value={Math.round(props.studio.credit.dy * 10)}
+                        onChange={(event) => props.onStudioChange({
+                          ...props.studio,
+                          credit: { ...props.studio.credit, dy: Number(event.target.value) / 10 },
+                        })}
+                      />
+                      <span className="gsp-value">{props.studio.credit.dy.toFixed(1)}</span>
+                    </div>
+                  </div>
+                  <div className="gsp-field">
+                    <label htmlFor="gsp-vs-credit-scale">{t('studio.creditScale')}</label>
+                    <div className="gsp-inline">
+                      <input
+                        id="gsp-vs-credit-scale"
+                        type="range"
+                        min={40}
+                        max={200}
+                        step={5}
+                        value={Math.round(props.studio.credit.scale * 100)}
+                        onChange={(event) => props.onStudioChange({
+                          ...props.studio,
+                          credit: { ...props.studio.credit, scale: Number(event.target.value) / 100 },
+                        })}
+                      />
+                      <span className="gsp-value">{Math.round(props.studio.credit.scale * 100)}%</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="gsp-btn is-small is-ghost"
+                    onClick={() => props.onStudioChange({ ...props.studio, credit: { dx: 0, dy: 0, scale: 1 } })}
+                  >
+                    {t('studio.creditReset')}
                   </button>
                 </section>
 

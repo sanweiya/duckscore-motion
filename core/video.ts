@@ -7,6 +7,7 @@
  * the cursor an independent, precise overlay.
  */
 import type { AlphaTabApi } from '@coderline/alphatab';
+import { DEFAULT_CREDIT, type CreditAdjust } from './studio-types';
 import { BRAVURA_WOFF2_BASE64 } from './bravura';
 import { loadNotationCredit, loadPoweredByBadge, NOTATION_BY_ASPECT, POWERED_BY_BADGE_ASPECT } from './brand';
 import { applyFontOverrides, secondaryVoiceColor, type FontKey, type FontOverride, type ScoreColors } from './score-style';
@@ -143,6 +144,8 @@ export interface VideoLayoutOptions {
   zoom?: number;
   /** Surface theme: light paper with dark notation, or the inverse. */
   theme?: VideoTheme;
+  /** Manual nudge of the attribution mark (defaults to the automatic spot). */
+  credit?: CreditAdjust;
 }
 
 export const DEFAULT_VIDEO_LAYOUT: VideoLayoutOptions = {
@@ -788,6 +791,8 @@ export interface VideoCanvasLayout {
   /** Page layout restricted to one staff system at a time. */
   singleLine: boolean;
   theme: VideoTheme;
+  /** Manual nudge of the attribution mark. */
+  credit: CreditAdjust;
 }
 
 export function layoutVideoCanvas(
@@ -827,6 +832,7 @@ export function layoutVideoCanvas(
     width, height, headerH, marginX, insetX, scoreTop, scoreH, scoreW, scale,
     showHeader, showMargins, horizontal, singleLine,
     theme: options.theme === 'dark' ? 'dark' : 'light',
+    credit: options.credit ?? DEFAULT_CREDIT,
   };
 }
 
@@ -1176,10 +1182,11 @@ export function paintVideoFrame(
     // Surface unit = canvas scale × alphaTab display scale. The Zoom setting
     // only changes the latter, so both size and spacing must include it.
     const unit = scale * (score.notationScale ?? 1);
-    // 16 surface units: the mark's ink is ~12/18 of its viewBox, so ~10.7 units
-    // of text — the same size as alphaTab's built-in 10px attribution text and
-    // the tablature numbers.
-    const creditHeight = Math.max(4, 15 * unit);
+    const adjust = layout.credit ?? DEFAULT_CREDIT;
+    // 15 surface units: the mark's ink is ~12/18 of its viewBox, so ~10 units of
+    // text — the same size as alphaTab's built-in 10px attribution text and the
+    // tablature numbers.
+    const creditHeight = Math.max(4, 15 * unit * adjust.scale);
     const creditWidth = creditHeight * NOTATION_BY_ASPECT;
     const surfaceX = (value: number) => drawX + value * scale;
     const surfaceY = (value: number) => drawY + value * scale;
@@ -1201,6 +1208,9 @@ export function paintVideoFrame(
       // page layout uses (inside the band it would sit on the numbers).
       creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
     }
+    // Manual nudge from the studio panel, in logo-height units.
+    creditLeft += adjust.dx * creditHeight;
+    creditTop += adjust.dy * creditHeight;
     ctx.drawImage(notationCredit, creditLeft, creditTop, creditWidth, creditHeight);
   }
 

@@ -1,6 +1,7 @@
 import {
   ASPECT_RATIOS,
   CUSTOM_ASPECT_TOLERANCE,
+  DEFAULT_CREDIT,
   DEFAULT_EXPORT,
   DEFAULT_STUDIO,
   defaultLayout,
@@ -8,6 +9,7 @@ import {
   even,
   frameSizeForAspect,
   type AspectRatio,
+  type CreditAdjust,
   type ExportContainer,
   type ExportQuality,
   type ExportSettings,
@@ -131,6 +133,15 @@ function sanitizeLayout(value: unknown, base: LayoutSettings): LayoutSettings {
   };
 }
 
+function sanitizeCredit(value: unknown): CreditAdjust {
+  const record = isRecord(value) ? value : {};
+  return {
+    dx: numberIn(record.dx, DEFAULT_CREDIT.dx, -10, 10),
+    dy: numberIn(record.dy, DEFAULT_CREDIT.dy, -10, 10),
+    scale: numberIn(record.scale, DEFAULT_CREDIT.scale, 0.4, 3),
+  };
+}
+
 function sanitizeStudio(value: unknown): StudioSettings {
   if (!isRecord(value)) return { ...DEFAULT_STUDIO };
   return {
@@ -138,6 +149,7 @@ function sanitizeStudio(value: unknown): StudioSettings {
     showHeader: booleanOr(value.showHeader, DEFAULT_STUDIO.showHeader),
     showMargins: booleanOr(value.showMargins, DEFAULT_STUDIO.showMargins),
     theme: value.theme === 'dark' ? 'dark' : 'light',
+    credit: sanitizeCredit(value.credit),
   };
 }
 
