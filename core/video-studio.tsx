@@ -21,6 +21,9 @@ import {
   type ScoreInfo,
   type StudioSettings,
   type Translate,
+  DEFAULT_CREDIT_ADJUST,
+  type CreditAdjust,
+  type CreditKey,
 } from './studio-types';
 import { FONT_KEYS, scoreColorsForTheme, type FontKey, type FontOverride } from './score-style';
 import {
@@ -254,6 +257,17 @@ function CanvasSettings(props: {
 export function VideoStudio(props: VideoStudioProps): any {
   const { useState, useEffect, useRef, useCallback, useMemo } = ReactRuntime;
   const { t } = props;
+
+  // The nudge panel edits the currently selected view + staff combination;
+  // every combination keeps its own adjustment.
+  const creditView = props.layout.mode;
+  const creditStaff: 'both' | 'tab' = props.notation.standard ? 'both' : 'tab';
+  const creditKey = `${creditView}:${creditStaff}` as CreditKey;
+  const creditAdjust = props.studio.credit[creditKey] ?? DEFAULT_CREDIT_ADJUST;
+  const updateCredit = (next: Partial<CreditAdjust>) => props.onStudioChange({
+    ...props.studio,
+    credit: { ...props.studio.credit, [creditKey]: { ...creditAdjust, ...next } },
+  });
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -1521,22 +1535,26 @@ export function VideoStudio(props: VideoStudioProps): any {
                 <section className="gsp-group">
                   <h4>{t('studio.creditTitle')}</h4>
                   <p className="gsp-hint">{t('studio.creditHint')}</p>
+                  <p className="gsp-hint">
+                    {t(`layout.${creditView}`)}
+                    {' · '}
+                    {creditStaff === 'both'
+                      ? `${t('layout.standard')} + ${t('layout.tab')}`
+                      : t('layout.tab')}
+                  </p>
                   <div className="gsp-field">
                     <label htmlFor="gsp-vs-credit-x">{t('studio.creditX')}</label>
                     <div className="gsp-inline">
                       <input
                         id="gsp-vs-credit-x"
                         type="range"
-                        min={-30}
-                        max={30}
-                        step={1}
-                        value={Math.round(props.studio.credit.dx * 10)}
-                        onChange={(event) => props.onStudioChange({
-                          ...props.studio,
-                          credit: { ...props.studio.credit, dx: Number(event.target.value) / 10 },
-                        })}
+                        min={-100}
+                        max={100}
+                        step={5}
+                        value={Math.round(creditAdjust.dx * 10)}
+                        onChange={(event) => updateCredit({ dx: Number(event.target.value) / 10 })}
                       />
-                      <span className="gsp-value">{props.studio.credit.dx.toFixed(1)}</span>
+                      <span className="gsp-value">{creditAdjust.dx.toFixed(1)}</span>
                     </div>
                   </div>
                   <div className="gsp-field">
@@ -1545,16 +1563,13 @@ export function VideoStudio(props: VideoStudioProps): any {
                       <input
                         id="gsp-vs-credit-y"
                         type="range"
-                        min={-30}
-                        max={30}
-                        step={1}
-                        value={Math.round(props.studio.credit.dy * 10)}
-                        onChange={(event) => props.onStudioChange({
-                          ...props.studio,
-                          credit: { ...props.studio.credit, dy: Number(event.target.value) / 10 },
-                        })}
+                        min={-100}
+                        max={100}
+                        step={5}
+                        value={Math.round(creditAdjust.dy * 10)}
+                        onChange={(event) => updateCredit({ dy: Number(event.target.value) / 10 })}
                       />
-                      <span className="gsp-value">{props.studio.credit.dy.toFixed(1)}</span>
+                      <span className="gsp-value">{creditAdjust.dy.toFixed(1)}</span>
                     </div>
                   </div>
                   <div className="gsp-field">
@@ -1563,22 +1578,19 @@ export function VideoStudio(props: VideoStudioProps): any {
                       <input
                         id="gsp-vs-credit-scale"
                         type="range"
-                        min={40}
-                        max={200}
+                        min={20}
+                        max={300}
                         step={5}
-                        value={Math.round(props.studio.credit.scale * 100)}
-                        onChange={(event) => props.onStudioChange({
-                          ...props.studio,
-                          credit: { ...props.studio.credit, scale: Number(event.target.value) / 100 },
-                        })}
+                        value={Math.round(creditAdjust.scale * 100)}
+                        onChange={(event) => updateCredit({ scale: Number(event.target.value) / 100 })}
                       />
-                      <span className="gsp-value">{Math.round(props.studio.credit.scale * 100)}%</span>
+                      <span className="gsp-value">{Math.round(creditAdjust.scale * 100)}%</span>
                     </div>
                   </div>
                   <button
                     type="button"
                     className="gsp-btn is-small is-ghost"
-                    onClick={() => props.onStudioChange({ ...props.studio, credit: { dx: 0, dy: 0, scale: 1 } })}
+                    onClick={() => updateCredit({ dx: 0, dy: 0, scale: 1 })}
                   >
                     {t('studio.creditReset')}
                   </button>

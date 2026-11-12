@@ -71,13 +71,38 @@ export type StudioTheme = 'light' | 'dark';
  * multiples of the mark's height, so the same values work at every resolution.
  */
 export interface CreditAdjust {
+  /** Horizontal offset, in multiples of the mark's height. */
   dx: number;
+  /** Vertical offset, in multiples of the mark's height. */
   dy: number;
+  /** Size multiplier on top of the automatic size. */
   scale: number;
 }
 
-/** Neutral adjustment: exactly the automatic position and size. */
-export const DEFAULT_CREDIT: CreditAdjust = { dx: 0, dy: 0, scale: 1 };
+export type CreditView = 'page' | 'pageLine' | 'horizontal';
+export type CreditStaff = 'both' | 'tab';
+export type CreditKey = `${CreditView}:${CreditStaff}`;
+
+export const CREDIT_KEYS: CreditKey[] = [
+  'page:both', 'page:tab',
+  'pageLine:both', 'pageLine:tab',
+  'horizontal:both', 'horizontal:tab',
+];
+
+/** One neutral adjustment. */
+export const DEFAULT_CREDIT_ADJUST: CreditAdjust = { dx: 0, dy: 0, scale: 1 };
+
+/** Every view/staff combination keeps its own adjustment. */
+export type CreditAdjusts = Record<CreditKey, CreditAdjust>;
+
+export function defaultCreditAdjusts(): CreditAdjusts {
+  const result = {} as CreditAdjusts;
+  for (const key of CREDIT_KEYS) result[key] = { ...DEFAULT_CREDIT_ADJUST };
+  return result;
+}
+
+/** Neutral adjustments for every combination. */
+export const DEFAULT_CREDIT: CreditAdjusts = defaultCreditAdjusts();
 
 export interface StudioSettings {
   aspect: AspectRatio;
@@ -85,8 +110,8 @@ export interface StudioSettings {
   showMargins: boolean;
   /** Surface theme of the exported video. The playhead keeps its own colour. */
   theme: StudioTheme;
-  /** Manual nudging of the attribution mark (see CreditAdjust). */
-  credit: CreditAdjust;
+  /** Per-view, per-staff nudging of the attribution mark. */
+  credit: CreditAdjusts;
 }
 
 export interface AspectSpec {

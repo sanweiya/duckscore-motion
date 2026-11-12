@@ -1300,6 +1300,7 @@ export function Player(props: { t?: Translate }): React.ReactElement {
     (window as unknown as Record<string, unknown>).__gsp = {
       setStudio,
       setLayout: setStudioLayout,
+      setNotation,
       setView,
       getStudio: () => studio,
       getLayout: () => studioLayout,

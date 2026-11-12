@@ -7,7 +7,7 @@
  * the cursor an independent, precise overlay.
  */
 import type { AlphaTabApi } from '@coderline/alphatab';
-import { DEFAULT_CREDIT, type CreditAdjust } from './studio-types';
+import { DEFAULT_CREDIT, DEFAULT_CREDIT_ADJUST, type CreditAdjusts } from './studio-types';
 import { BRAVURA_WOFF2_BASE64 } from './bravura';
 import { loadNotationCredit, NOTATION_BY_ASPECT } from './brand';
 import { applyFontOverrides, secondaryVoiceColor, type FontKey, type FontOverride, type ScoreColors } from './score-style';
@@ -137,8 +137,8 @@ export interface VideoLayoutOptions {
   zoom?: number;
   /** Surface theme: light paper with dark notation, or the inverse. */
   theme?: VideoTheme;
-  /** Manual nudge of the attribution mark (defaults to the automatic spot). */
-  credit?: CreditAdjust;
+  /** Per-view, per-staff nudge of the attribution mark. */
+  credit?: CreditAdjusts;
 }
 
 export const DEFAULT_VIDEO_LAYOUT: VideoLayoutOptions = {
@@ -780,8 +780,8 @@ export interface VideoCanvasLayout {
   /** Page layout restricted to one staff system at a time. */
   singleLine: boolean;
   theme: VideoTheme;
-  /** Manual nudge of the attribution mark. */
-  credit: CreditAdjust;
+  /** Per-view, per-staff nudge of the attribution mark. */
+  credit: CreditAdjusts;
 }
 
 export function layoutVideoCanvas(
@@ -1153,7 +1153,10 @@ export function paintVideoFrame(
       || Math.abs(frame.systemTop - creditAnchor.top) <= 1;
     if (firstLine) {
       const unit = scale * (score.notationScale ?? 1);
-      const adjust = layout.credit ?? DEFAULT_CREDIT;
+      const creditView = horizontal ? 'horizontal' : singleLine ? 'pageLine' : 'page';
+      const creditStaff = score.standardNotation ? 'both' : 'tab';
+      const adjust = (layout.credit ?? DEFAULT_CREDIT)[`${creditView}:${creditStaff}` as keyof CreditAdjusts]
+        ?? DEFAULT_CREDIT_ADJUST;
       const creditHeight = Math.max(4, 15 * unit * adjust.scale);
       const creditWidth = creditHeight * NOTATION_BY_ASPECT;
       const surfaceX = (value: number) => drawX + value * scale;

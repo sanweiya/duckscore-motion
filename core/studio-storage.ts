@@ -1,15 +1,16 @@
 import {
   ASPECT_RATIOS,
   CUSTOM_ASPECT_TOLERANCE,
-  DEFAULT_CREDIT,
+  CREDIT_KEYS,
   DEFAULT_EXPORT,
   DEFAULT_STUDIO,
+  defaultCreditAdjusts,
   defaultLayout,
   defaultPlayerLayout,
   even,
   frameSizeForAspect,
   type AspectRatio,
-  type CreditAdjust,
+  type CreditAdjusts,
   type ExportContainer,
   type ExportQuality,
   type ExportSettings,
@@ -133,13 +134,23 @@ function sanitizeLayout(value: unknown, base: LayoutSettings): LayoutSettings {
   };
 }
 
-function sanitizeCredit(value: unknown): CreditAdjust {
+function sanitizeCredit(value: unknown): CreditAdjusts {
   const record = isRecord(value) ? value : {};
-  return {
-    dx: numberIn(record.dx, DEFAULT_CREDIT.dx, -10, 10),
-    dy: numberIn(record.dy, DEFAULT_CREDIT.dy, -10, 10),
-    scale: numberIn(record.scale, DEFAULT_CREDIT.scale, 0.4, 3),
-  };
+  // Legacy shape: one { dx, dy, scale } for everything. Seed every
+  // combination with it so an existing nudge is not silently dropped.
+  const legacy = typeof record.dx === 'number'
+    ? { dx: record.dx, dy: record.dy, scale: record.scale }
+    : null;
+  const result = defaultCreditAdjusts();
+  for (const key of CREDIT_KEYS) {
+    const entry = isRecord(record[key]) ? record[key] as Record<string, unknown> : (legacy ?? {});
+    result[key] = {
+      dx: numberIn(entry.dx, 0, -20, 20),
+      dy: numberIn(entry.dy, 0, -20, 20),
+      scale: numberIn(entry.scale, 1, 0.2, 3),
+    };
+  }
+  return result;
 }
 
 function sanitizeStudio(value: unknown): StudioSettings {
