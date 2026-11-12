@@ -9,7 +9,7 @@
 import type { AlphaTabApi } from '@coderline/alphatab';
 import { DEFAULT_CREDIT, type CreditAdjust } from './studio-types';
 import { BRAVURA_WOFF2_BASE64 } from './bravura';
-import { loadNotationCredit, loadPoweredByBadge, NOTATION_BY_ASPECT, POWERED_BY_BADGE_ASPECT } from './brand';
+import { loadNotationCredit, NOTATION_BY_ASPECT } from './brand';
 import { applyFontOverrides, secondaryVoiceColor, type FontKey, type FontOverride, type ScoreColors } from './score-style';
 
 export interface VideoTile {
@@ -61,13 +61,6 @@ export interface VideoScore {
   credits: string;
   trackName: string;
   fonts: Partial<Record<FontKey, FontOverride>>;
-  /**
-   * Official "Powered by alphaTab" badge. It is drawn in addition to the
-   * built-in in-score attribution, never as a replacement for it.
-   */
-  creditBadge?: HTMLImageElement | null;
-  /** Dark-surface variant of the official badge. */
-  creditBadgeDark?: HTMLImageElement | null;
   /**
    * Official "Notation by alphaTab" mark used in place of alphaTab's built-in
    * in-score attribution (approved in CoderLine/alphaTab#3012).
@@ -608,9 +601,7 @@ export async function renderVideoScore(
     }
     if (systems.length === 0) systems.push(...bands);
 
-    const [creditBadge, creditBadgeDark, notationCredit, notationCreditDark] = await Promise.all([
-      loadPoweredByBadge(false),
-      loadPoweredByBadge(true),
+    const [notationCredit, notationCreditDark] = await Promise.all([
       loadNotationCredit(false),
       loadNotationCredit(true),
     ]);
@@ -661,8 +652,6 @@ export async function renderVideoScore(
       ].filter(Boolean).join('  ·  '),
       trackName: options.trackName || track?.name || '',
       fonts: options.fonts,
-      creditBadge,
-      creditBadgeDark,
       notationCredit,
       notationCreditDark,
       standardNotation: options.standardNotation,
@@ -1025,12 +1014,6 @@ export function paintVideoFrame(
         flat: '#ffffff',
         watermark: 'rgba(67, 109, 157, 0.52)',
       };
-  const badge = dark ? (score.creditBadgeDark ?? score.creditBadge) : score.creditBadge;
-  // One badge size for both modes: the header credit and the full-bleed corner
-  // credit stay identical, so disabling the header does not shrink the credit.
-  const badgeHeight = Math.max(24, Math.round(width * 0.0185));
-  const badgeWidth = badge ? badgeHeight * POWERED_BY_BADGE_ASPECT : 0;
-
   ctx.clearRect(0, 0, width, height);
 
   if (showMargins) {
@@ -1054,12 +1037,8 @@ export function paintVideoFrame(
   }
 
   if (showHeader) {
-    // Keep every header line clear of the right-hand credit column. On narrow
-    // frames the badge is wider than the old percentage-based reserve.
-    const rightReserve = Math.max(
-      Math.round(width * 0.135),
-      badgeWidth > 0 ? Math.round(badgeWidth + width * 0.02) : 0,
-    );
+    // Keep every header line clear of the right-hand "SCORE PLAYER" column.
+    const rightReserve = Math.round(width * 0.135);
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = palette.title;
     ctx.font = `600 ${fontPx(score.fonts?.title?.size, width, 0.022)}px ${fontStack(score.fonts?.title?.family, 'ui-serif, Georgia, "Times New Roman", serif')}`;
@@ -1080,18 +1059,6 @@ export function paintVideoFrame(
     ctx.fillStyle = palette.accentText;
     ctx.font = `600 ${Math.round(width * 0.0105)}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
     ctx.fillText('SCORE PLAYER', width - insetX, headerH * 0.42);
-    // The credit sits right under the "SCORE PLAYER" line instead of floating
-    // far below it.
-    const creditTop = headerH * 0.42 + Math.max(6, Math.round(headerH * 0.06));
-    if (badge && badgeWidth > 0) {
-      // Official "Powered by alphaTab" badge: an unambiguous credit next to the
-      // score, in addition to alphaTab's built-in in-score mark.
-      ctx.drawImage(badge, width - insetX - badgeWidth, creditTop, badgeWidth, badgeHeight);
-    } else {
-      ctx.fillStyle = palette.subtitle;
-      ctx.font = `${Math.round(width * 0.0095)}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
-      ctx.fillText('Powered by ♪ alphaTab.net', width - insetX, creditTop + badgeHeight * 0.72);
-    }
     ctx.textAlign = 'left';
   }
 
@@ -1303,23 +1270,6 @@ export function paintVideoFrame(
   }
   ctx.restore();
 
-  if (!showHeader) {
-    // Our own credit for the clean, headerless mode, drawn after the score so a
-    // full-bleed frame cannot cover it. The official badge spells out that the
-    // notation engine is what "Powered by" refers to, rather than leaving a bare
-    // domain that could be mistaken for a score distribution site.
-    if (badge) {
-      ctx.globalAlpha = 0.92;
-      ctx.drawImage(badge, width - 16 - badgeWidth, height - 14 - badgeHeight, badgeWidth, badgeHeight);
-      ctx.globalAlpha = 1;
-    } else {
-      ctx.textAlign = 'right';
-      ctx.fillStyle = palette.watermark;
-      ctx.font = `${Math.max(9, Math.round(width * 0.0075))}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
-      ctx.fillText('Powered by ♪ alphaTab.net', width - 12, height - 10);
-      ctx.textAlign = 'left';
-    }
-  }
 }
 
 /**
