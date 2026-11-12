@@ -399,6 +399,7 @@ export async function renderVideoScore(
     alphaTab.NotationElement.ScoreMusic,
     alphaTab.NotationElement.ScoreWordsAndMusic,
     alphaTab.NotationElement.ScoreCopyright,
+    alphaTab.NotationElement.GuitarTuning,
     alphaTab.NotationElement.TrackNames,
   ]) {
     api.settings.notation.elements.set(element, false);
@@ -1204,9 +1205,11 @@ export function paintVideoFrame(
     // proportional across aspect ratios without reaching the tempo/effect text
     // the way the visual bounds do.
     const overshoot = Math.min(2, Math.max(0, style.length ?? DEFAULT_CURSOR_STYLE.length));
+    // 0% ends just past the staff lines, 100% half a system above/below, and
+    // 200% stays deliberately short of a full extra system.
     const padding = Math.max(
       width * 0.006,
-      Math.min(systemH * (0.12 + 1.35 * overshoot), width * 0.25),
+      Math.min(systemH * (0.05 + 0.4 * overshoot), width * 0.25),
     );
     const top = systemY - padding;
     const bottom = systemY + systemH + padding;
