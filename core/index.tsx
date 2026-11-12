@@ -1292,6 +1292,20 @@ export function Player(props: { t?: Translate }): React.ReactElement {
     window.requestAnimationFrame(() => hostRef.current?.focus({ preventScroll: true }));
   }, []);
 
+  // Test hook: `?debug=1` exposes the studio state setters so an automated
+  // harness can drive the canvas (layout, theme, credit nudge, ...) without
+  // clicking through the settings panel. Never enabled in normal usage.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('debug')) return;
+    (window as unknown as Record<string, unknown>).__gsp = {
+      setStudio,
+      setLayout: setStudioLayout,
+      setView,
+      getStudio: () => studio,
+      getLayout: () => studioLayout,
+    };
+  }, [studio, studioLayout]);
+
   return (
     <div
       className={`gsp-root ${view === 'studio' ? 'is-studio' : ''}`}
