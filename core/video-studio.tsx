@@ -268,6 +268,10 @@ export function VideoStudio(props: VideoStudioProps): any {
     ...props.studio,
     credit: { ...props.studio.credit, [creditKey]: { ...creditAdjust, ...next } },
   });
+  const bumpCredit = (field: 'dx' | 'dy', delta: number) => {
+    const next = Math.max(-10, Math.min(10, Math.round((creditAdjust[field] + delta) * 10) / 10));
+    updateCredit(field === 'dx' ? { dx: next } : { dy: next });
+  };
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -1545,8 +1549,17 @@ export function VideoStudio(props: VideoStudioProps): any {
                   <div className="gsp-field">
                     <label htmlFor="gsp-vs-credit-x">{t('studio.creditX')}</label>
                     <div className="gsp-inline">
+                      <button
+                        type="button"
+                        className="gsp-btn is-small is-ghost"
+                        aria-label={t('studio.creditDecrease')}
+                        onClick={() => bumpCredit('dx', -0.1)}
+                      >
+                        −
+                      </button>
                       <input
                         id="gsp-vs-credit-x"
+                        className="gsp-credit-range"
                         type="range"
                         min={-100}
                         max={100}
@@ -1554,14 +1567,31 @@ export function VideoStudio(props: VideoStudioProps): any {
                         value={Math.round(creditAdjust.dx * 10)}
                         onChange={(event) => updateCredit({ dx: Number(event.target.value) / 10 })}
                       />
+                      <button
+                        type="button"
+                        className="gsp-btn is-small is-ghost"
+                        aria-label={t('studio.creditIncrease')}
+                        onClick={() => bumpCredit('dx', 0.1)}
+                      >
+                        +
+                      </button>
                       <span className="gsp-value">{creditAdjust.dx.toFixed(1)}</span>
                     </div>
                   </div>
                   <div className="gsp-field">
                     <label htmlFor="gsp-vs-credit-y">{t('studio.creditY')}</label>
                     <div className="gsp-inline">
+                      <button
+                        type="button"
+                        className="gsp-btn is-small is-ghost"
+                        aria-label={t('studio.creditDecrease')}
+                        onClick={() => bumpCredit('dy', -0.1)}
+                      >
+                        −
+                      </button>
                       <input
                         id="gsp-vs-credit-y"
+                        className="gsp-credit-range"
                         type="range"
                         min={-100}
                         max={100}
@@ -1569,6 +1599,14 @@ export function VideoStudio(props: VideoStudioProps): any {
                         value={Math.round(creditAdjust.dy * 10)}
                         onChange={(event) => updateCredit({ dy: Number(event.target.value) / 10 })}
                       />
+                      <button
+                        type="button"
+                        className="gsp-btn is-small is-ghost"
+                        aria-label={t('studio.creditIncrease')}
+                        onClick={() => bumpCredit('dy', 0.1)}
+                      >
+                        +
+                      </button>
                       <span className="gsp-value">{creditAdjust.dy.toFixed(1)}</span>
                     </div>
                   </div>

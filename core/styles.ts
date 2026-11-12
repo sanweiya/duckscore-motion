@@ -338,6 +338,7 @@ export const CSS = `
 .gsp-side .gsp-field > label { font-size: 11.5px; }
 .gsp-side .gsp-check { font-size: 11.5px; }
 .gsp-side input[type="range"], .gsp-track-volume input[type="range"] { width: 100%; min-width: 0; accent-color: var(--gsp-accent); }
+.gsp-credit-range { flex: 1 1 0; width: auto; min-width: 70px; }
 .gsp-value { flex: none; width: 36px; text-align: right; font-size: 10.5px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
 .gsp-pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .gsp-pill {
