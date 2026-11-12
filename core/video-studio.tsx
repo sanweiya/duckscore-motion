@@ -1550,7 +1550,7 @@ export function VideoStudio(props: VideoStudioProps): any {
                         type="range"
                         min={-100}
                         max={100}
-                        step={5}
+                        step={1}
                         value={Math.round(creditAdjust.dx * 10)}
                         onChange={(event) => updateCredit({ dx: Number(event.target.value) / 10 })}
                       />
@@ -1565,7 +1565,7 @@ export function VideoStudio(props: VideoStudioProps): any {
                         type="range"
                         min={-100}
                         max={100}
-                        step={5}
+                        step={1}
                         value={Math.round(creditAdjust.dy * 10)}
                         onChange={(event) => updateCredit({ dy: Number(event.target.value) / 10 })}
                       />
