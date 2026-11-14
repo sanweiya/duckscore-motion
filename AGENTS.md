@@ -187,6 +187,11 @@ UI 侧真值），用来断言播放器与工作台共享的那套传输状态�
 | `core/i18n.ts` | `export.note` 不再写死 WebM（现在支持 MP4）。 |
 | `tsconfig.json` / `README.md` / `docs/deploy.md` / `brand/README.md` | 开 `isolatedModules`；README 补 PowerShell 端口写法与 Node 20+；部署文档文件数 13 → 19；品牌文档去掉指向不存在小节的引用。 |
 
+**署名位置（2026-11-14 按用户截图调整）**：横向布局下，单谱表（只有六线谱）的「Notation by
+♪ alphaTab」移到**第一屏右缘、谱线之上**；双谱表移到**六线谱下方、第一个音符处**。两者仍是
+谱面坐标锚点（随相机滚动），并且缩放较大时按可见范围收敛，避免开屏就在画外。规则细节见
+`core/AGENTS.md`。
+
 回归实测（改完后重跑）：`typecheck` 0 错、`build` 正常、载入/播放/设置面板/工作台三取景/
 快速开关/存储损坏回落/300 小节长谱全部同前；导出仍产出 489,116 字节的 VP9 WebM（与改前
 逐字节同尺寸）；`Host: [` → 400 且服务存活；`EADDRINUSE` → 退出码 1；`?lang=en` →

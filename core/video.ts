@@ -85,6 +85,12 @@ export interface VideoScore {
     firstNoteX: number;
     firstNoteBottom: number;
     secondBarX: number;
+    /**
+     * Right edge of the first rendered partial: in horizontal layout the surface
+     * is a single long line sliced into page-wide partials, so this is where the
+     * first screenful of music ends.
+     */
+    firstTileRight: number;
   } | null;
 }
 
@@ -625,6 +631,7 @@ export async function renderVideoScore(
           const noteBottom = firstBeatBounds?.realBounds
             ? firstBeatBounds.realBounds.y + firstBeatBounds.realBounds.h
             : lineBox.y + lineBox.h;
+          const firstTile = tiles.reduce((left, tile) => (tile.x < left.x ? tile : left), tiles[0]);
           return {
             top: lineBox.y + offsetY,
             bottom: lineBox.y + lineBox.h + offsetY,
@@ -632,6 +639,7 @@ export async function renderVideoScore(
             firstNoteX: (noteXs.length ? Math.min(...noteXs) : firstBarBounds.x) + offsetX,
             firstNoteBottom: noteBottom + offsetY,
             secondBarX: (firstSystemBars[1]?.realBounds.x ?? firstBarBounds.x) + offsetX,
+            firstTileRight: firstTile.x + firstTile.w - TILE_PADDING,
           };
         })()
       : null;
@@ -1174,10 +1182,24 @@ export function paintVideoFrame(
         creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
         creditTop = surfaceY(creditAnchor.top) - creditHeight - gap;
       } else if (horizontal) {
-        // The bars that open the score; it scrolls away with the camera. Sit
-        // it above the notation so it never lands on tempo/effect markings.
-        creditLeft = surfaceX(creditAnchor.secondBarX);
-        creditTop = surfaceY(creditAnchor.top) - creditHeight - gap * 10;
+        // Horizontal: the mark travels with the score (surface anchor), never as
+        // a watermark. Tab-only scores have room above the line, so the mark
+        // sits at the right end of the first screenful. With a standard staff on
+        // top that area carries tempo/capo text, so the mark drops below the
+        // tablature instead - the same spot the single-line view uses.
+        if (creditStaff === 'both') {
+          creditLeft = surfaceX(creditAnchor.firstNoteX);
+          creditTop = surfaceY(creditAnchor.bottom) + gap * 1.5;
+        } else {
+          // Right end of the first screenful, clamped to what is actually on
+          // screen at the start: a page-wide partial is wider than the frame at
+          // higher zoom levels, and the mark must not open off-canvas. A score
+          // narrower than the frame is centred instead of panned, so there the
+          // partial edge is already the right answer.
+          const visibleRight = contentW > scoreW ? scoreW / scale : Number.POSITIVE_INFINITY;
+          creditLeft = surfaceX(Math.min(creditAnchor.firstTileRight, visibleRight)) - creditWidth - 4 * unit;
+          creditTop = surfaceY(creditAnchor.top) - creditHeight - gap * 2;
+        }
       } else {
         // Page layout: the built-in spot above the first line.
         creditLeft = surfaceX(creditAnchor.lineRight) - creditWidth - 4 * unit;
