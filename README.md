@@ -31,4 +31,5 @@ scripts/build.mjs  esbuild 打包 + 复制 vendor → dist/
 scripts/serve.mjs  零依赖静态服务器
 ```
 
-更多说明见 `AGENTS.md`（业务代码约束在 `core/AGENTS.md`，打包/部署见 `docs/`）。
+规则与索引见 `AGENTS.md`：业务代码约束在 `core/AGENTS.md`，本机环境 / 验证 / 已知问题 /
+部署分别见 `docs/local-env.md`、`docs/verification.md`、`docs/known-issues.md`、`docs/deploy.md`。

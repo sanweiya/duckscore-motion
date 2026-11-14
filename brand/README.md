@@ -23,7 +23,7 @@
    不透明、`icon-512.png` 512×512）。
 2. 要换网站标题，只改 `index.html` 的 `<title>` 与 `<meta name="description">`——
    站点名**只有这一处**，不要在 TS/i18n 里再写一份。
-3. 站点名已统一为 `Duck Score Motion`（不变式见 `AGENTS.md` 的「全局不变式」）。
+3. 站点名已统一为 `Duck Score Motion`（不变式见 `AGENTS.md` 的「硬性规则」）。
 
 ## 绘制约定
 
