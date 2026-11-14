@@ -7,8 +7,14 @@ Guitar Pro / MusicXML 乐谱播放器 + 动态曲谱视频工作台。这是一�
 ```bash
 npm install
 npm start          # 构建 + 起本地服务，默认 http://127.0.0.1:4173/
-PORT=5173 npm start
+PORT=5173 npm start        # bash / macOS / Linux
 ```
+
+```powershell
+$env:PORT=5173; npm start  # PowerShell（`PORT=5173 npm start` 在这里不生效）
+```
+
+需要 Node 20 或更新版本（本机与 CI 都用 22）。
 
 用 Chrome / Edge 打开输出的地址。**必须通过 http 访问**，不要双击 `index.html`
 （alphaTab 运行时要 fetch worker 脚本、字体与音色库，`file://` 会被拦，表现为谱面空白或无声）。

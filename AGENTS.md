@@ -114,7 +114,8 @@ headless 没有 H.264 编码器（Media Foundation 不在 headless 进程里）�
 
 仓库里没有测试框架。可用的自动化入口是代码里已有的 **`?debug=1` 钩子**：它在
 `window.__gsp` 上暴露 `setStudio / setLayout / setNotation / setView / getStudio / getLayout`，
-`?lang=zh|en` 切语言（`src/main.ts`）。
+外加 `getApi()`（当前 `AlphaTabApi`）与 `getPlayback()`（音量/速度/节拍器/预备拍/循环的
+UI 侧真值），用来断言播放器与工作台共享的那套传输状态。`?lang=zh|en` 切语言（`src/main.ts`）。
 
 本次用的无损驱动方式（脚本留在系统临时目录，**没有入库**，可复现）：
 
@@ -170,18 +171,44 @@ headless 没有 H.264 编码器（Media Foundation 不在 headless 进程里）�
 - 默认只做本地提交；推送 / 发布 / 改仓库设置都要逐项确认（见上）。
 - `vendor/` 与 `brand/` 里的二进制资源按原样拷进 `dist/`，不要在 `build.mjs` 里做转换。
 
-## 已知待修（2026-11-14 审查，均未修）
+## 2026-11-14 修复记录
 
-只列确认过、值得优先处理的；细节在对应文件的注释位置。
+上一轮审查确认的问题，除下面「仍待确认」外都已修好，并且每条都有实测回归：
 
-| 位置 | 问题 |
+| 位置 | 修了什么 |
 |---|---|
-| `core/video-studio.tsx:447-455` `:774-791` + `core/index.tsx:1290` | 工作台借用同一个 `AlphaTabApi` 时会改 `masterVolume` / `playbackSpeed` / `metronomeVolume` / `countInVolume` / `isLooping`，`closeStudio` 没有还原 → 从工作台返回后音量/速度/开关与实际不符（静音过就彻底无声）。 |
-| `core/index.tsx:650-657` | 渲染期 `api.error` 会 `renderSettled = true` 并清掉 20 s 兜底，但只在 `!api.score` 时改 `status` → 有谱时永久停在 loading，播放键一直禁用。 |
-| `core/video-studio.tsx:1027-1046` + `core/offline-export.ts:257-300` | 「取消导出」对 MIDI 合成音轨阶段无效：`synthesizeScoreAudio` 没有取消回调，进度冻结直到整首合成完。 |
-| `core/video-studio.tsx:1089-1101` | 导出结果 pill 12 s 自动消失时没有 `URL.revokeObjectURL`，整段视频 blob 常驻内存到下次导出。 |
-| `core/index.tsx:679-680` | 载入失败后 `status='error'`，而 `hasScore = status !== 'empty'` → 空状态（拖拽区 / 选文件按钮）消失，只剩空白舞台 + 顶部错误条。 |
-| `docs/deploy.md:12` | 写着「裁完 ~6.1 MB / 13 个文件」，实测 19 个文件（大小对得上）。 |
+| `scripts/static-server.cjs` | 畸形 `Host` 头（如 `Host: [`）曾让 `new URL` 抛出 `ERR_INVALID_URL` 并**打死整个 dev server**；现在返回 400。`clientError` 的 400 分支原本是死代码（`headersSent()` 恒真，实测畸形请求全被 RST），改按 `err.code === 'ECONNRESET'` 判定；`server.on('error')` 会置 `process.exitCode = 1` 并 `close()`，端口被占用不再出现「进程活着但不服务」或静默退出 0。 |
+| `scripts/serve.mjs` | 起服务前检查 `dist/` 是否存在、`PORT` 是否为合法整数；TLS 监听补了 `error` 处理（原先是未捕获事件，带栈崩）。 |
+| `core/index.tsx` | ① `closeStudio` 归还工作台改过的 `masterVolume` / `playbackSpeed` / `metronomeVolume` / `countInVolume` / `isLooping`（bindApi 只在载入时应用一次）；② 渲染期 `api.error` 现在会 settle 状态，不再永久转圈 + 播放键禁用；③ 载入失败统一走 `failLoad()`，没谱时回到 `empty`（拖拽区/选择文件回来），有旧谱时保持 `ready`；④ `applyNotation` 改用 `track.index` 查找；⑤ `?debug=1` 增加 `getApi()` / `getPlayback()`。 |
+| `core/offline-export.ts` | `synthesizeScoreAudio` 接受 `isCancelled`，取消对 MIDI 合成阶段生效；`VideoEncoder` / `AudioEncoder` 的 `configure()` 包进 try，抛错时 `close()` 再抛，避免泄漏编码器会话。 |
+| `core/video-studio.tsx` | 导出结果 pill 自动消失时 `revokeObjectURL`；`!api \|\| !bytes` 早退分支复位 `scoreLoading`；`keydown` 的 target 用 `instanceof HTMLElement` 收窄（`document` 上没有 `closest`）。 |
+| `src/main.ts` | `<html lang>` 跟着 `?lang=`/`navigator.language` 走（原来固定 `zh-CN`）。 |
+| `core/styles.ts` | toast 底色从 42% 蒙层换成实色 `--dsw-alias-bg-layer-1`（错误/成功文字原本 2.5:1 / 2.1:1）；`--gsp-accent-hover` 由提亮改为加深 `#3a5f8a`（白字 3.66:1 → 6.3:1）；输入类 focus 环换成实色 accent；`.gsp-help:focus-visible` 补可见 outline。 |
+| `core/i18n.ts` | `export.note` 不再写死 WebM（现在支持 MP4）。 |
+| `tsconfig.json` / `README.md` / `docs/deploy.md` / `brand/README.md` | 开 `isolatedModules`；README 补 PowerShell 端口写法与 Node 20+；部署文档文件数 13 → 19；品牌文档去掉指向不存在小节的引用。 |
+
+回归实测（改完后重跑）：`typecheck` 0 错、`build` 正常、载入/播放/设置面板/工作台三取景/
+快速开关/存储损坏回落/300 小节长谱全部同前；导出仍产出 489,116 字节的 VP9 WebM（与改前
+逐字节同尺寸）；`Host: [` → 400 且服务存活；`EADDRINUSE` → 退出码 1；`?lang=en` →
+`document.documentElement.lang === 'en'`；音量 40% → 进工作台（api 被改成 1）→ 返回 → api 恢复 0.4。
+
+## 仍待确认（没有把握，别顺手改）
+
+| 位置 | 情况 |
+|---|---|
+| `core/video.ts:1385` | 页面模式的相机目标多加了 `layout.scoreTop`：代数上当前行会落在 `0.38 * scoreH`（从画布顶算），而不是 `scoreTop + 0.38 * scoreH`。但 0.38 这个系数可能就是对着现状调出来的，**要先看出片再决定**，改了会整体位移取景。 |
+| `core/video.ts:624` `:632` | `firstNoteX` 的输入 `bounds.x` 已经含 `offsetX`，第 632 行又加了一次；同一对象里其它字段都在未偏移坐标上加。影响范围只是单行 + 双谱表时署名标横向位置，同样建议先截图确认。 |
+| `core/AGENTS.md` 里「同一 zoom 下两种单行取景谱表线距必须一致」 | 这条不变式本次没有实测验证（需要逐像素量线距），仍然照原文执行。 |
+
+## 未做（记录备查）
+
+- `core/styles.ts` 里约 120 行 CSS 类在本仓库零引用（宿主插件版遗留），删之前要与插件仓库确认。
+- `vendor/brand/*.svg` 两个「Powered by alphaTab」图全仓零引用（署名改为 `core/brand.ts`
+  内联的「Notation by」图），可归档或删除。
+- i18n 有 6 个 key（`type.*`、`footer.attribution`、`toast.exportDone`）本仓库无人使用，
+  疑为宿主插件侧消费。
+- 静态服务不支持 `Range` / `ETag`（当前 alphaTab 整取，不影响功能）。
+- `scripts/smoke.mjs`（把 CDP 冒烟流程固化）尚未添加。
 
 ## 深入阅读
 

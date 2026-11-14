@@ -487,14 +487,21 @@ export function Player(props: { t?: Translate }): React.ReactElement {
     }
   }, [t]);
 
+  // A failed load must not leave the stage blank. `hasScore` is
+  // `status !== 'empty'`, so parking a scoreless failure in a dedicated 'error'
+  // status hid the drop zone and the open button behind an empty white pad.
+  const failLoad = useCallback((message: string) => {
+    setError(message);
+    setStatus(apiRef.current?.score ? 'ready' : 'empty');
+  }, []);
+
   const bindApi = useCallback((api: alphaTab.AlphaTabApi, token: number) => {
     let positionAttached = false;
     let renderSettled = false;
     window.clearTimeout(renderGuardRef.current);
     renderGuardRef.current = window.setTimeout(() => {
       if (token !== loadTokenRef.current || !mountedRef.current || renderSettled) return;
-      setError(t('error.renderTimeout'));
-      setStatus('error');
+      failLoad(t('error.renderTimeout'));
     }, 20_000);
     const scheduleExternalSync = () => {
       let attempts = 0;
@@ -649,13 +656,18 @@ export function Player(props: { t?: Translate }): React.ReactElement {
 
     api.error.on((reason) => {
       if (token !== loadTokenRef.current || !mountedRef.current) return;
-      renderSettled = true;
-      window.clearTimeout(renderGuardRef.current);
       const message = reason instanceof Error ? reason.message : String(reason);
       setError(message);
-      if (!api.score) setStatus('error');
+      // A render-time error never fires `postRenderFinished`, and settling the
+      // guard above cancelled the 20 s backup - without settling the status too,
+      // the spinner and the disabled transport stayed on screen forever.
+      if (!renderSettled) {
+        renderSettled = true;
+        window.clearTimeout(renderGuardRef.current);
+        setStatus(api.score ? 'ready' : 'empty');
+      }
     });
-  }, [applyExternalSync, attachExternalHandler, pushMediaPosition, startMediaPump, stopMediaPump, t]);
+  }, [applyExternalSync, attachExternalHandler, failLoad, pushMediaPosition, startMediaPump, stopMediaPump, t]);
 
   const buildApi = useCallback((externalMode: boolean) => {
     const token = ++loadTokenRef.current;
@@ -676,8 +688,7 @@ export function Player(props: { t?: Translate }): React.ReactElement {
         // status. If this frame ran before that commit, retry instead of
         // giving up silently (which would leave the spinner forever).
         if (++containerAttempts > 120) {
-          setError(t('file.loadFailed'));
-          setStatus('error');
+          failLoad(t('file.loadFailed'));
           return;
         }
         window.requestAnimationFrame(buildInFrame);
@@ -690,8 +701,7 @@ export function Player(props: { t?: Translate }): React.ReactElement {
         api = new alphaTab.AlphaTabApi(container, settingsFor(externalMode));
       } catch (reason) {
         const message = reason instanceof Error ? reason.message : String(reason);
-        setError(message);
-        setStatus('error');
+        failLoad(message);
         return;
       }
       apiRef.current = api;
@@ -702,17 +712,15 @@ export function Player(props: { t?: Translate }): React.ReactElement {
         loaded = api.load(bytes, [trackIndexRef.current]);
       } catch (reason) {
         const message = reason instanceof Error ? reason.message : String(reason);
-        setError(message);
-        setStatus('error');
+        failLoad(message);
         return;
       }
       if (!loaded) {
-        setError(t('file.loadFailed'));
-        setStatus('error');
+        failLoad(t('file.loadFailed'));
       }
     };
     window.requestAnimationFrame(buildInFrame);
-  }, [bindApi, destroyApi, settingsFor, t]);
+  }, [bindApi, destroyApi, failLoad, settingsFor, t]);
 
   const scheduleRender = useCallback(() => {
     const api = apiRef.current;
@@ -869,7 +877,9 @@ export function Player(props: { t?: Translate }): React.ReactElement {
   }, [applyPlayerLayout, fontKey]);
 
   const applyNotation = useCallback((api: alphaTab.AlphaTabApi, index: number, flags: NotationSettings) => {
-    const track = api.score?.tracks[index];
+    // Tracks are identified by `track.index`, not by their position in the
+    // array: filtered scores do not guarantee the two are equal.
+    const track = api.score?.tracks.find((candidate) => candidate.index === index);
     if (!track) return;
     for (const staff of track.staves) {
       staff.showStandardNotation = flags.standard;
@@ -995,10 +1005,9 @@ export function Player(props: { t?: Translate }): React.ReactElement {
       hostRef.current?.focus({ preventScroll: true });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
-      setError(`${t('file.readFailed')} ${message}`);
-      setStatus('error');
+      failLoad(`${t('file.readFailed')} ${message}`);
     }
-  }, [buildApi, notify, resetMedia, stopMediaPump, t]);
+  }, [buildApi, failLoad, notify, resetMedia, stopMediaPump, t]);
 
   const onFileInput = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -1289,6 +1298,25 @@ export function Player(props: { t?: Translate }): React.ReactElement {
 
   const closeStudio = useCallback(() => {
     setView('player');
+    // The studio drives the very same AlphaTabApi: its mute/decode preview sets
+    // masterVolume, and its MIDI preview forces speed 1, no count-in, no
+    // metronome and no loop. Those writes outlive the studio unless the player
+    // puts its own values back (bindApi only applies them once, at load).
+    const api = apiRef.current;
+    if (api) {
+      try {
+        api.masterVolume = volumeRef.current;
+        api.playbackSpeed = speedRef.current;
+        if (externalRef.current) {
+          api.metronomeVolume = 0;
+          api.countInVolume = 0;
+        } else {
+          api.metronomeVolume = metronomeRef.current ? 1 : 0;
+          api.countInVolume = countInRef.current ? 1 : 0;
+        }
+        api.isLooping = loopRef.current;
+      } catch { /* the api may already be torn down */ }
+    }
     window.requestAnimationFrame(() => hostRef.current?.focus({ preventScroll: true }));
   }, []);
 
@@ -1304,6 +1332,16 @@ export function Player(props: { t?: Translate }): React.ReactElement {
       setView,
       getStudio: () => studio,
       getLayout: () => studioLayout,
+      // The live alphaTab api, so a harness can assert on the transport values
+      // the player and the studio share.
+      getApi: () => apiRef.current,
+      getPlayback: () => ({
+        volume: volumeRef.current,
+        speed: speedRef.current,
+        metronome: metronomeRef.current,
+        countIn: countInRef.current,
+        loop: loopRef.current,
+      }),
     };
   }, [studio, studioLayout]);
 

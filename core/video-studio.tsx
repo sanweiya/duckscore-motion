@@ -490,7 +490,12 @@ export function VideoStudio(props: VideoStudioProps): any {
   // Build the exact same VideoScore that the encoder will use. This is the
   // expensive part, so debounce rapid slider movement.
   useEffect(() => {
-    if (!props.api || !props.bytes) return;
+    if (!props.api || !props.bytes) {
+      // Leaving this early while a previous pass had set the flag would pin the
+      // "building preview" overlay on screen forever.
+      setScoreLoading(false);
+      return;
+    }
     let cancelled = false;
     setScoreLoading(true);
     setScoreError('');
@@ -874,7 +879,9 @@ export function VideoStudio(props: VideoStudioProps): any {
       }
       if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       if (exportOpen || exporting) return;
-      const target = event.target as HTMLElement | null;
+      // `keydown` can be delivered to a non-element target (document), where
+      // `closest` does not exist and the call would throw inside the listener.
+      const target = event.target instanceof HTMLElement ? event.target : null;
       if (target?.closest('input, textarea, select, button, [contenteditable="true"]')) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1029,7 +1036,7 @@ export function VideoStudio(props: VideoStudioProps): any {
             if (!mountedRef.current || runtime.cancelled) return;
             setExportProgress(1 + ratio * 5);
             setExportMessage(t('export.midiAudio'));
-          });
+          }, () => runtime.cancelled);
           soundtrack = {
             bytes: rendered.bytes,
             offsetSec: 0,
@@ -1098,7 +1105,16 @@ export function VideoStudio(props: VideoStudioProps): any {
       // second toast here. The pill also auto-hides after a while.
       if (withAudio && !result.hasAudio) props.onNotify('info', t('export.audioFailed'));
       if (lastExportTimerRef.current) clearTimeout(lastExportTimerRef.current);
-      lastExportTimerRef.current = setTimeout(() => setLastExport(null), 12_000);
+      lastExportTimerRef.current = setTimeout(() => {
+        setLastExport(null);
+        // The pill was the only holder of this URL: revoking it when the pill
+        // disappears keeps a whole encoded video out of memory until the next
+        // export or until the studio closes.
+        if (lastExportUrlRef.current) {
+          URL.revokeObjectURL(lastExportUrlRef.current);
+          lastExportUrlRef.current = null;
+        }
+      }, 12_000);
     } catch (reason) {
       if (runtime.cancelled) {
         props.onNotify('info', t('export.cancelled'));

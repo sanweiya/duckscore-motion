@@ -17,8 +17,20 @@ const { createStaticHandler, createStaticServer } = createRequire(import.meta.ur
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const root = path.join(appDir, 'dist');
-const port = Number(process.env.PORT ?? process.argv[2] ?? 4173);
+const rawPort = process.env.PORT ?? process.argv[2] ?? 4173;
+const port = Number(rawPort);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  console.error(`Invalid PORT: ${rawPort}`);
+  process.exit(1);
+}
 const host = process.env.HOST ?? '127.0.0.1';
+
+// Serving an unbuilt (or cleaned) dist looks like a broken app, not a missing
+// build: say so instead of answering 404 to every request.
+if (!existsSync(root)) {
+  console.error(`No build found at ${root} - run "npm run build" first.`);
+  process.exit(1);
+}
 
 /**
  * WebCodecs (video export) only runs in a secure context. `http://127.0.0.1`
@@ -39,6 +51,13 @@ if (tlsAvailable) {
     { cert: readFileSync(certPath), key: readFileSync(keyPath) },
     createStaticHandler(root),
   );
+  // Same policy as the plain listener: a TLS bind failure must not be an
+  // uncaught `error` event (it crashed the process with a stack trace).
+  tlsServer.on('error', (err) => {
+    console.error('[serve] TLS listener error:', err?.message ?? err);
+    process.exitCode = 1;
+    try { tlsServer.close(); } catch { /* never listened */ }
+  });
   tlsServer.listen(tlsPort, host, () => {
     console.log(`Duck Score Motion (secure, export works): https://${host}:${tlsPort}/`);
     console.log('The certificate is self-signed: accept the browser warning once.');

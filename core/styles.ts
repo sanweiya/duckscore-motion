@@ -5,7 +5,8 @@ export const CSS = `
   --gsp-paper: #fbfbf9;
   --gsp-ink: #221e18;
   --gsp-accent: #436d9d;
-  --gsp-accent-hover: #5588c7;
+  /* Hover must deepen, not brighten: #5588c7 under white text was 3.66:1. */
+  --gsp-accent-hover: #3a5f8a;
   --gsp-accent-ink: color-mix(in srgb, var(--gsp-accent) 72%, var(--dsw-alias-label-primary));
   --gsp-accent-soft: rgba(67, 109, 157, .14);
   position: relative;
@@ -158,7 +159,7 @@ export const CSS = `
 .gsp-field { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; margin: 7px 0; }
 .gsp-field > label { font-size: 11.5px; color: var(--dsw-alias-label-secondary); }
 .gsp-field-value { font-variant-numeric: tabular-nums; font-size: 11px; color: var(--dsw-alias-label-secondary); justify-self: end; margin-top: -20px; pointer-events: none; }
-.gsp-select:focus, .gsp-input:focus { outline: none; border-color: var(--gsp-accent); box-shadow: 0 0 0 2px var(--gsp-accent-soft); }
+.gsp-select:focus, .gsp-input:focus { outline: none; border-color: var(--gsp-accent); box-shadow: 0 0 0 2px var(--gsp-accent); }
 .gsp-select, .gsp-input {
   width: 100%; height: 28px; border-radius: 7px; border: 1px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-base); padding: 0 7px; font-size: 12px;
@@ -415,7 +416,9 @@ export const CSS = `
 .gsp-toast {
   position: absolute; left: 12px; right: 12px; bottom: 62px; z-index: 1200;
   padding: 9px 11px; border-radius: 9px; font-size: 11.5px; line-height: 1.45;
-  background: var(--dsw-alias-bg-overlay); border: 1px solid var(--dsw-alias-border-l2);
+  /* A solid surface, not the translucent scrim: error/success text on the 42 %
+     overlay measured 2.5:1 / 2.1:1. */
+  background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l2);
   box-shadow: 0 10px 30px rgba(0,0,0,.18); color: var(--dsw-alias-label-primary);
 }
 .gsp-toast.is-error { color: var(--dsw-alias-state-error-primary); }
@@ -573,7 +576,10 @@ export const CSS = `
   font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: 0;
   opacity: .55; cursor: help; user-select: none;
 }
-.gsp-help:hover, .gsp-help:focus-visible { opacity: 1; background: rgba(67, 109, 157, .14); outline: none; }
+.gsp-help:hover, .gsp-help:focus-visible { opacity: 1; background: rgba(67, 109, 157, .14); }
+/* A 14 % wash was the only keyboard-focus cue on this 13 px control; give it a
+   real ring like the buttons have. */
+.gsp-help:focus-visible { outline: 2px solid var(--gsp-accent); outline-offset: 1px; }
 .gsp-vs-side .gsp-check { font-size: 11px; }
 .gsp-vs-check { display: flex; margin: 8px 0; }
 .gsp-vs-ratio-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }

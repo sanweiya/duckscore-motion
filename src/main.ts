@@ -11,11 +11,13 @@ import { bindReactRuntime } from '../core/runtime';
 import { configureAssets, Player } from '../core/index';
 import { DICTS } from '../core/i18n';
 
-function resolveLocale(): Record<string, string> {
+function resolveLocale(): { dictionary: Record<string, string>; tag: string } {
   const requested = new URLSearchParams(window.location.search).get('lang');
-  if (requested === 'en') return DICTS.en;
-  if (requested === 'zh') return DICTS.zh;
-  return window.navigator.language.toLowerCase().startsWith('zh') ? DICTS.zh : DICTS.en;
+  if (requested === 'en') return { dictionary: DICTS.en, tag: 'en' };
+  if (requested === 'zh') return { dictionary: DICTS.zh, tag: 'zh-CN' };
+  return window.navigator.language.toLowerCase().startsWith('zh')
+    ? { dictionary: DICTS.zh, tag: 'zh-CN' }
+    : { dictionary: DICTS.en, tag: 'en' };
 }
 
 configureAssets(new URL('assets/', document.baseURI).href);
@@ -23,7 +25,10 @@ configureAssets(new URL('assets/', document.baseURI).href);
 // The shared components create elements through this live binding.
 bindReactRuntime(React);
 
-const dictionary = resolveLocale();
+const { dictionary, tag } = resolveLocale();
+// index.html ships a static `lang="zh-CN"`; without this the English UI keeps a
+// Chinese document language and screen readers pick the wrong voice.
+document.documentElement.lang = tag;
 const t = (key: string): string => dictionary[key] ?? key;
 
 const container = document.getElementById('root');

@@ -37,7 +37,15 @@ const MIME_TYPES = new Map(Object.entries({
 function createStaticHandler(rootArg) {
   const root = path.resolve(rootArg);
   return async (req, res) => {
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    let url;
+    try {
+      // A malformed `Host` header (e.g. `[`) makes this throw. Outside a try it
+      // became an unhandled rejection and killed the whole dev server.
+      url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('Bad request');
+      return;
+    }
     let pathname;
     try {
       pathname = decodeURIComponent(url.pathname);
@@ -87,22 +95,23 @@ function createStaticServer(rootArg) {
   // crashes the process on an unhandled `error` event (Node throws when no
   // listener exists) - observed intermittently right after window startup.
   server.on('clientError', (err, socket) => {
-    if (socket.writable && headersSent(err) === false) {
-      socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
-    } else {
+    // Parse errors arrive as plain `Error`s carrying HPE_* codes, so the old
+    // "anything but a SyntaxError counts as headers-sent" test was always true
+    // and the 400 below was dead code (every malformed request got an RST).
+    if (err.code === 'ECONNRESET' || !socket.writable) {
       socket.destroy();
+      return;
     }
+    socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
   });
   server.on('error', (err) => {
     console.error('[static-server] error:', err?.message ?? err);
+    // Without this a failed bind (EADDRINUSE, EACCES) left a process that looks
+    // alive but serves nothing, or exited with a success code.
+    process.exitCode = 1;
+    try { server.close(); } catch { /* never listened */ }
   });
   return server;
 }
-
-function headersSent(err) {
-  // A parse error can't have sent headers yet; anything else treat as sent.
-  return !(err instanceof SyntaxError);
-}
-
 
 module.exports = { MIME_TYPES, createStaticHandler, createStaticServer };

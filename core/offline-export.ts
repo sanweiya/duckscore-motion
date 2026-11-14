@@ -258,6 +258,7 @@ export async function synthesizeScoreAudio(
   api: AlphaTabApi,
   soundFontUrl: string,
   onProgress?: (ratio: number) => void,
+  isCancelled?: () => boolean,
 ): Promise<{ bytes: Uint8Array; durationMs: number }> {
   const soundFonts: Uint8Array[] = [];
   try {
@@ -280,6 +281,10 @@ export async function synthesizeScoreAudio(
   let renderedMs = 0;
   try {
     for (let guard = 0; guard < 1_000_000; guard += 1) {
+      // The synth renders as fast as it can, but a long score still takes a
+      // while: without this poll "cancel" only froze the progress text and the
+      // real work kept the export alive.
+      if (isCancelled?.()) throw new OfflineExportError('cancelled', 'export.cancelled');
       const chunk = await exporter.render(4000);
       if (!chunk) break;
       chunks.push(chunk.samples);
@@ -410,12 +415,20 @@ async function encodeAudio(
     },
     error: (error) => { encodeError = error; },
   });
-  encoder.configure({
-    codec: codec === 'aac' ? 'mp4a.40.2' : 'opus',
-    sampleRate: AUDIO_RATE,
-    numberOfChannels: 2,
-    bitrate: 128_000,
-  });
+  // A constructed encoder must always be closed; `configure` can still throw
+  // (level/profile limits, a busy hardware session) even when the capability
+  // probe said yes, and an unclosed session breaks the next export.
+  try {
+    encoder.configure({
+      codec: codec === 'aac' ? 'mp4a.40.2' : 'opus',
+      sampleRate: AUDIO_RATE,
+      numberOfChannels: 2,
+      bitrate: 128_000,
+    });
+  } catch (error) {
+    try { encoder.close(); } catch { /* ignore */ }
+    throw new OfflineExportError(String(error), 'export.audioFailed');
+  }
   const left = buffer.getChannelData(0);
   const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
   try {
@@ -544,13 +557,20 @@ export async function renderOfflineVideo(options: OfflineExportOptions): Promise
     },
     error: (error) => { encodeError = error; },
   });
-  encoder.configure({
-    codec: encoderString,
-    width: options.width,
-    height: options.height,
-    framerate: options.fps,
-    bitrate: bitsPerSecond,
-  });
+  try {
+    encoder.configure({
+      codec: encoderString,
+      width: options.width,
+      height: options.height,
+      framerate: options.fps,
+      bitrate: bitsPerSecond,
+    });
+  } catch (error) {
+    // Same lifetime rule as the audio encoder: close what was constructed, or
+    // the leaked session makes every following export fail.
+    try { encoder.close(); } catch { /* ignore */ }
+    throw new OfflineExportError(String(error), 'export.codecUnsupported');
+  }
 
   let scrollY = 0;
   let scrollX = 0;

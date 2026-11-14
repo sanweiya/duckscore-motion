@@ -9,7 +9,7 @@
   **不会**跑部署。
 - **裁剪**：删 `dist/app.js.map`（~6.7 MB）和 `dist/assets/alphaTab.mjs`、
   `alphaTab.core.mjs`（~2.6 MB，alphaTab 已 bundle 进 app.js，导出 worker 用 classic 的
-  `alphaTab.worker.js`）。裁完站点 ~6.1 MB / 13 个文件。
+  `alphaTab.worker.js`）。裁完站点 ~6.1 MB / 19 个文件（实测 2026-11-14）。
 - **完整性检查**会拦：缺 worker / soundfont / 字体 / 官方图标，或单文件 >99 MB。
 - **Pages 源**必须是 **GitHub Actions**（不是分支）。免费账户的 Pages **不支持私有仓库**
   （API 会返回 422：`Your current plan does not support GitHub Pages for this repository`），
