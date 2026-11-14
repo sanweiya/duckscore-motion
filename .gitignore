@@ -1,3 +1,5 @@
 node_modules/
 dist/
 certs/
+# 受限 DSH 沙箱下 `npm install --cache .npm-cache` 用的本地缓存
+.npm-cache/

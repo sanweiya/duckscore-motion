@@ -3,17 +3,132 @@
 纯前端应用：React + alphaTab 的曲谱播放器与动态曲谱视频工作台。产物 `dist/` 是静态目录，
 浏览器直接跑。自包含，不依赖上级仓库。
 
+> 本文件已按**这台机器**的实测情况改写（2026-11-14）。环境和验证结论都带日期，
+> 换机器 / 升级 Node、浏览器后要重新核对，不要当成普适事实。
+
+## 本机环境（实测）
+
+| 项 | 实测值 | 备注 |
+|---|---|---|
+| 系统 | Windows 10 IoT 企业版 LTSC 10.0.19044 | 不是 Win11；`pwsh` 与 `cmd` 都可 |
+| Shell | PowerShell 7.7.0 (Core) | DSH 的 shell 工具落在这里 |
+| Node / npm | v22.23.2 / 10.9.8 | `engines` 要求 `>=18`，CI 用 Node 22 |
+| git | 2.55.0.windows.3 | 默认 schannel，见下面「拉取仓库」 |
+| 浏览器 | Edge 157.0.4341.46 | **唯一 Chromium**，本机没装 Chrome |
+| 其它浏览器 | Firefox 已安装 | 未实测其 WebCodecs；导出按 Edge 验 |
+| 代理 | `http://127.0.0.1:7890` | 只有访问 GitHub 时需要；npm 走默认源，不必代理 |
+| 服务端口 | 4173 空闲 | 本机无 4173 / 4443 占用 |
+| 证书目录 | `certs/` 不存在 | 该目录被 gitignore，LAN HTTPS 得自己生成 |
+| CPU / 内存 | Ryzen 7 5800H / 16 GB | `navigator.hardwareConcurrency = 16` |
+
 ## 运行
 
-```bash
+PowerShell 下这样跑（`README.md` 里的 `PORT=5173 npm start` 是 bash 语法，在 PowerShell 里**不生效**）：
+
+```powershell
 npm install
-npm start        # 构建 + 起服务 → http://127.0.0.1:4173/
-npm run build    # 只构建到 dist/
-npm run serve    # 只起服务（需先 build）
-npm run typecheck
+npm start                        # 构建 + 起服务 → http://127.0.0.1:4173/
+$env:PORT=5173; npm start        # 换端口（PowerShell 用 $env:，不是前缀赋值）
+$env:HOST='0.0.0.0'; npm start    # 给局域网看
+npm run typecheck                # tsc --noEmit
+npm run build                    # 只构建到 dist/
+npm run serve                    # 只起服务（需先 build）
 ```
 
-必须走 http(s)，不能 `file://`（worker / fetch 会被拦）。导出依赖 WebCodecs → Chrome / Edge。
+实测：`typecheck` 0 错；`build` 约 0.3 s，`dist/` 22 个文件 / 15.1 MB（其中 `app.js.map`
+6.5 MB、`alphaTab.core.mjs` 2.5 MB 部署时会被裁掉，裁完 19 个文件 / 6.1 MB）。
+
+必须走 http(s)，不能 `file://`（worker / fetch 会被拦）。导出依赖 WebCodecs → **Edge**。
+
+### LAN / HTTPS（需要时）
+
+`serve.mjs` 只在 `TLS_PORT>0` 且 `certs/dev-cert.pem` + `certs/dev-key.pem` 都存在时才起
+HTTPS 监听；本机没有这两个文件，所以 `$env:TLS_PORT=4443` 只会打印
+「TLS port requested but no certificate found」。要 LAN 测试先自己生成（仓库没有生成脚本）：
+
+```powershell
+New-Item -ItemType Directory -Force certs | Out-Null
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 `
+  -keyout certs/dev-key.pem -out certs/dev-cert.pem -subj "/CN=duckscore-dev" `
+  -addext "subjectAltName=IP:127.0.0.1,IP:<你的局域网IP>"
+```
+
+## 本机踩过的坑
+
+1. **拉取仓库**：直连 `git clone` 会报 `schannel: AcquireCredentialsHandle failed:
+   SEC_E_NO_CREDENTIALS`。本机可行的写法：
+
+   ```powershell
+   $env:HTTPS_PROXY='http://127.0.0.1:7890'; $env:HTTP_PROXY='http://127.0.0.1:7890'
+   git -c http.sslBackend=openssl clone https://github.com/sanweiya/duckscore-motion.git .
+   ```
+
+2. **DSH 沙箱**：`workspace-write` 模式下 npm / esbuild 的子进程走命名管道，会被拒（`EPERM`）；
+   而 npm 默认缓存 `%LOCALAPPDATA%\npm-cache` 在沙箱外，写入也会被拒。受限模式下的写法：
+
+   ```powershell
+   node "$(Split-Path (Get-Command node).Source)\node_modules\npm\bin\npm-cli.js" install --ignore-scripts --cache .\.npm-cache
+   ```
+
+   `--ignore-scripts` 不影响本仓库（esbuild 的平台二进制是可选依赖，直接可用）。
+   当前 DSH 会话是 `danger-full-access`，普通 `npm ...` 可直接用；`.npm-cache/` 已进
+   `.gitignore`，别提交。
+3. **长驻进程不要接管道**：`node scripts/serve.mjs | Select-Object -First 5` 会把整条管道
+   挂住（服务不退出）。起服务用后台任务，读日志用 `Start-Process -RedirectStandardOutput`。
+4. **精确版本**：`package.json` 用 `^` 范围，`npm ci` 只吃 `package-lock.json`。改依赖后
+   必须 `npm install` 并提交 lock，否则 CI 与本机版本会分叉。
+
+## 已验证（2026-11-14，Edge headless + CDP 实测）
+
+| 项目 | 结果 |
+|---|---|
+| `typecheck` / `build` / `serve` | 全绿 |
+| `dist/` 资源 | `index.html` `app.js` `app.css` `app.js.map` `brand/*` `assets/alphaTab.{worker.js,mjs,core.mjs}` `assets/font/Bravura.woff2` `assets/soundfont/sonivox.sf2` 全部 200；`/nope.js`、`/../package.json` 正确 404/403 |
+| 载入曲谱 | MusicXML 经真实 `<input type=file>` 导入 → alphaTab SVG 渲染（3 小节短谱 3 个 svg；300 小节 63 个），时长正确 |
+| 播放 | 播放键与空格键都能推进时钟；`→` 快进 5 s；`Esc` 关侧栏 |
+| 设置面板 | 6 组 / 18 个字段，侧栏无横向溢出（`scrollWidth == clientWidth`） |
+| 工作台 | canvas 960×720（4:3）；明/暗主题切换生效；横向 / 页面 / 页面（单行）三种取景都重绘；快速开关 4 轮无报错、无 blob 泄漏 |
+| 导出 | WebM / VP9 / 1440×1080@60 实际导出成功：489 KB，EBML 头 `1a45dfa3`，文件名 `曲名-分辨率-fps-日期.webm` |
+| i18n | `?lang=zh` / `?lang=en` 都完整，无裸 key 漏出 |
+| 本地存储 | `gp-score-player.layout.v1` / `.studio.v1` / `.export.v1` 三键都写入；玩家与工作台排版互不覆盖；存储写成非法 JSON 时回落默认值、不白屏 |
+| 300 小节长谱 | 载入 0.71 s，工作台预览 1.09 s，JS 堆 29 → 36 MB，无异常 |
+| 失败路径 | 喂垃圾 `.gp5` → 顶部错误条「无法加载该曲谱。」，之后可再次载入正常曲谱（不会卡死） |
+| console | 无 error；只有 alphaTab `ScriptProcessorNode` 弃用警告和 canvas `willReadFrequently` 提示 |
+
+**回归基线**：改完代码至少跑 `npm run typecheck` + `npm run build` + 上面「载入 / 播放 /
+工作台 / 导出」四项。这四项目前手工就能验完（载入任意 `.gp5` 或 MusicXML）。
+
+## 导出编解码（本机实测矩阵）
+
+| 编码 | headless Edge | 带窗口 Edge |
+|---|---|---|
+| VP9 / VP8 | 支持 | 支持 |
+| H.264 (`avc1.64002a` 等) | **不支持** | 支持 |
+| Opus / AAC | 支持 | 支持 |
+
+headless 没有 H.264 编码器（Media Foundation 不在 headless 进程里），所以**自动化测试里
+不要断言 MP4/AVC 可用**；真实使用（带窗口 Edge）MP4 + H.264 没问题。导出对话框本来就会
+逐个探测并禁用不支持的编码，探测失败时 MP4 会回退成 VP9-in-MP4。
+
+## 没有自动化测试
+
+仓库里没有测试框架。可用的自动化入口是代码里已有的 **`?debug=1` 钩子**：它在
+`window.__gsp` 上暴露 `setStudio / setLayout / setNotation / setView / getStudio / getLayout`，
+`?lang=zh|en` 切语言（`src/main.ts`）。
+
+本次用的无损驱动方式（脚本留在系统临时目录，**没有入库**，可复现）：
+
+1. 起服务后跑
+   `msedge.exe --headless=new --disable-gpu --mute-audio --autoplay-policy=no-user-gesture-required --remote-debugging-port=9333 --user-data-dir=<临时目录> "http://127.0.0.1:4173/?debug=1&lang=zh"`
+2. Node 22 自带全局 `WebSocket`，连 `http://127.0.0.1:9333/json/list` 里的 page target 就能发 CDP
+   命令（不需要 puppeteer）。
+3. 喂曲谱：`DOM.getDocument` → `DOM.querySelector('input[type=file]')` →
+   `DOM.setFileInputFiles`（这会真的触发 change 事件）。
+4. 取证据：`Page.captureScreenshot`，或 `canvas.getContext('2d').getImageData()` 数暗像素判断
+   谱面画没画出来（本案 3 小节谱落在 960×720 画布上约 0.4% 暗像素；含量尺/长谱会到 1–2%）。
+
+如果希望以后一条命令跑完冒烟测试，可以把它固化成 `scripts/smoke.mjs`（本次**没有**加，
+需要你点头）。
 
 ## 协作约定
 
@@ -31,20 +146,42 @@ npm run typecheck
 | `core/` | 全部业务代码；**改之前先读 `core/AGENTS.md`** |
 | `src/main.ts` | 外壳：React 绑定 / 语言 / 资源路径（唯一与宿主相关） |
 | `brand/` | 图标与 logo（构建时拷到 `dist/brand/`），规格见 `brand/README.md` |
-| `scripts/` | `build.mjs`（esbuild + 拷资源）、`serve.mjs`（静态服务）、`static-server.cjs`（CLI 与 LAN 服务共用的处理逻辑） |
+| `scripts/` | `build.mjs`（esbuild + 拷资源）、`serve.mjs`（静态服务 + 可选 HTTPS）、`static-server.cjs`（CLI 与 LAN 服务共用的处理逻辑） |
 | `docs/` | 打包、部署等长文档 |
+| `vendor/` | alphaTab worker/core、SMuFL 字体、Sonivox 音色库（**不要手工改**） |
 | `.github/workflows/pages.yml` | GitHub Pages 构建与部署 |
 
 ## 全局不变式
 
 - 预览与离线导出共用 `layoutVideoCanvas` / `paintVideoFrame`：视觉改动必须两边一致，
   只允许分辨率/帧率不同。
-- alphaTab 的「♪ alphaTab.net」谱面署名必须保留可见（不删、不遮、不裁、不改渲染结果）；
-  表头「Powered by alphaTab」是补充署名。
+- alphaTab 的谱面署名必须保留可见（不删、不遮、不裁、不改渲染结果）；表头「Powered by alphaTab」
+  是补充署名。两处实现细节，别当成 bug 去「修」：
+  - 播放器里由 alphaTab 自己画，而它自带一条规则（`vendor/alphaTab.core.mjs` 的
+    `ScoreLayout._resolveShowAttribution`）：**≤10 小节且 ≤2 音轨时不画署名**。短谱没署名是
+    alphaTab 的行为。
+  - 工作台/导出里，`core/video.ts:380-390` 只对工作台自己那个 `AlphaTabApi` 实例把内置署名
+    渲染色 index 置 `-1`，改由 `paintVideoFrame`（`core/video.ts:1139`）画官方
+    「Notation by ♪ alphaTab」图（上游已批准，CoderLine/alphaTab#3012）。**不要把这个 patch
+    挪到共享原型上**，会波及主播放器。
 - localStorage 三件套：`gp-score-player.layout.v1` / `.studio.v1` / `.export.v1`。
   **改 key 会丢用户设置**，要改就得写迁移。
 - 站点名只有一处：`index.html` 的 `<title>` + `<meta name="description">`。
 - 默认只做本地提交；推送 / 发布 / 改仓库设置都要逐项确认（见上）。
+- `vendor/` 与 `brand/` 里的二进制资源按原样拷进 `dist/`，不要在 `build.mjs` 里做转换。
+
+## 已知待修（2026-11-14 审查，均未修）
+
+只列确认过、值得优先处理的；细节在对应文件的注释位置。
+
+| 位置 | 问题 |
+|---|---|
+| `core/video-studio.tsx:447-455` `:774-791` + `core/index.tsx:1290` | 工作台借用同一个 `AlphaTabApi` 时会改 `masterVolume` / `playbackSpeed` / `metronomeVolume` / `countInVolume` / `isLooping`，`closeStudio` 没有还原 → 从工作台返回后音量/速度/开关与实际不符（静音过就彻底无声）。 |
+| `core/index.tsx:650-657` | 渲染期 `api.error` 会 `renderSettled = true` 并清掉 20 s 兜底，但只在 `!api.score` 时改 `status` → 有谱时永久停在 loading，播放键一直禁用。 |
+| `core/video-studio.tsx:1027-1046` + `core/offline-export.ts:257-300` | 「取消导出」对 MIDI 合成音轨阶段无效：`synthesizeScoreAudio` 没有取消回调，进度冻结直到整首合成完。 |
+| `core/video-studio.tsx:1089-1101` | 导出结果 pill 12 s 自动消失时没有 `URL.revokeObjectURL`，整段视频 blob 常驻内存到下次导出。 |
+| `core/index.tsx:679-680` | 载入失败后 `status='error'`，而 `hasScore = status !== 'empty'` → 空状态（拖拽区 / 选文件按钮）消失，只剩空白舞台 + 顶部错误条。 |
+| `docs/deploy.md:12` | 写着「裁完 ~6.1 MB / 13 个文件」，实测 19 个文件（大小对得上）。 |
 
 ## 深入阅读
 
