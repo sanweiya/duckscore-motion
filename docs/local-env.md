@@ -151,7 +151,8 @@ stdout，脚本按行前缀过滤即可（`scripts/smoke.mjs` 里就是这个办
 
 另外：headless 下 `Screen Capture` / `getDisplayMedia` 不可用，本项目的导出不走屏幕录制
 （`renderOfflineVideo` 逐帧画 canvas + WebCodecs 编码），所以 headless 能正常导出。
-实测一次 960×720@60fps 的 6 秒 WebM：约 271 KiB，文件头 `1a45dfa3`（EBML）。
+实测一次 960×720@60fps 的 6 秒 WebM（冒烟用的 3 小节单谱表曲谱）：约 190 KiB，
+文件头 `1a45dfa3`（EBML）。
 
 ## LAN / HTTPS
 

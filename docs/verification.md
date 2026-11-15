@@ -17,10 +17,10 @@
 | `typecheck` / `build` / `serve` | 全绿；build 约 0.3 s，`dist/` 22 个文件 / 16 MB |
 | `npm run smoke` | **16/16 通过**，约 17–23 s（连起服务 + 起浏览器 + 导出） |
 | `dist/` 资源 | `index.html` `app.js` `app.css` `app.js.map` `brand/*` `assets/alphaTab.{worker.js,mjs,core.mjs}` `assets/font/Bravura.woff2` `assets/soundfont/sonivox.sf2` 全部 200 |
-| 载入曲谱 | MusicXML 经真实 `<input type=file>` 导入 → alphaTab SVG 渲染（3 小节谱 2 个 svg：五线谱 + 六线谱），`masterBars=3`、`tracks=1` |
+| 载入曲谱 | MusicXML 经真实 `<input type=file>` 导入 → alphaTab SVG 渲染（3 小节谱 2 个 svg），`masterBars=3`、`tracks=1` |
 | 播放 | 播放键推进时钟（实测 `timePosition` 427 ms）；`api.play()` 在合成器就绪前返回 false，脚本先探测就绪 |
-| 工作台 | canvas 960×720（4:3）；横向 0.74% 墨迹、页面（单行）1.15%、页面 1.18%；深色主题把页边从 luma 255 变 0 |
-| 导出 | 720p/60fps WebM 实际导出成功，271 KiB，EBML 头 `1a45dfa3`，文件名 `曲名-分辨率-fps-日期.webm` |
+| 工作台 | canvas 960×720（4:3）；横向 0.41% 墨迹、页面（单行）0.60%、页面 0.62%；深色主题把页边从 luma 255 变 0 |
+| 导出 | 720p/60fps WebM 实际导出成功，190 KiB，EBML 头 `1a45dfa3`，文件名 `曲名-分辨率-fps-日期.webm` |
 | i18n | `?lang=zh` / `?lang=en` 都完整，`<html lang>` 跟随语言（`zh-CN` / `en`） |
 | 本地存储 | `layout.v1` / `.studio.v1` / `.export.v1` 三键都写入 |
 | 控制台 | 无 error（捕获方式见 `docs/local-env.md`「浏览器 console 怎么拿」） |
@@ -54,7 +54,7 @@
    日志里查到；查不到直接判失败，避免「console 检查形同虚设」。
 5. 打开 `?debug=1&lang=zh`，等 `window.__gsp`，用
    `POST /session/{id}/element/{eid}/value` 给 `input[type=file]` 喂
-   `scripts/fixtures/smoke.musicxml`（3 小节、双谱表）。
+   `scripts/fixtures/smoke.musicxml`（3 小节、单谱表）。
 6. 点播放键，等 `api.timePosition > 200` 且 `playerState != 0`。
 7. 点「视频工作台」，等画布画出不透明像素；三种取景用 `__gsp.setLayout({mode})` 切换后各测一次墨迹；
    主题用 `__gsp.setStudio({theme:'dark'})` 切到黑底再切回。
@@ -75,10 +75,13 @@
 
 ## 测试曲谱
 
-`scripts/fixtures/smoke.musicxml`：3 小节、4/4、每小节 4 个四分音符，上下两个谱表
-（五线谱 + 六线谱，标准调弦 EADGBE），标题 `Smoke Chord Test`。手写生成，只用来跑冒烟，
-不是正式曲例。想换更长的谱：替换这个文件即可，`smoke.mjs` 里断言了小节的数字（3），
-换成别的长度要同步改断言。
+`scripts/fixtures/smoke.musicxml`：3 小节、4/4、每小节 4 个四分音符的单谱表曲谱，
+标题 `Smoke Chord Test`。手写生成的，只用来跑冒烟，不是正式曲例。
+
+- 单谱表是刻意的：这个版本 alphaTab 的 MusicXML 导入**不把 TAB 谱号映射成六线谱**（bundle
+  里没有任何 TAB 谱号处理），双谱表的「六线谱」会渲染成一排没有品位数字的空音符。真要测
+  双谱表，用 Guitar Pro 文件（`.gp5` / `.gpx`）。
+- 想换更长的谱：直接替换这个文件，`smoke.mjs` 里断言了小节数（3），换成别的长度要同步改断言。
 
 ## 常见误判
 
