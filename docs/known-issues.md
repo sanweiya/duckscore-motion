@@ -10,6 +10,8 @@
 | 工作台/导出里署名换成了官方「Notation by ♪ alphaTab」 | `core/video.ts:380-390` 只对工作台自己那个 `AlphaTabApi` 实例把内置署名渲染色 index 置 `-1`，由 `paintVideoFrame` 另画。上游已批准（CoderLine/alphaTab#3012）。**不要把这个 patch 挪到共享原型上**，会波及主播放器。 |
 | 横向布局里署名在单/双谱表下位置不同 | 用户逐张截图确认的设计：单谱表 → 第一屏右缘、谱线之上；双谱表 → 六线谱下方第一个音符处。见 `core/AGENTS.md`。 |
 | 导出文件大小每次不完全一样 | 内容（含署名位置、光标）变了就会变；不是编码设置漂移。 |
+| Firefox 控制台/geckodriver 日志里的 `Experiment ... has unknown featureId`、`PollPromise timed out`、`[GFX1-] RenderCompositorSWGL` | 浏览器自身（chrome 进程 / headless 无 GPU）的噪声，不是页面报错。过滤规则见 `docs/local-env.md`。 |
+| headless 下 MP4 可选 H.264、但没有 AAC | 本机 Firefox 160 的 WebCodecs 没有 AAC 编码器，MP4 音轨回退 Opus；WebM 不受影响。见 `docs/verification.md`。 |
 
 ## 待确认（没把握，别顺手改）
 
@@ -27,7 +29,11 @@
 - i18n 有 6 个 key（`type.*`、`footer.attribution`、`toast.exportDone`）本仓库无人使用，
   疑为宿主插件侧消费。
 - 静态服务不支持 `Range` / `ETag`（alphaTab 整取，不影响功能）。
-- `scripts/smoke.mjs`（CDP 冒烟流程固化）尚未添加。
+- 2026-11-14 那份 Windows 矩阵里的长谱（300 小节）、失败路径（垃圾 `.gp5`）、静态服务畸形
+  请求、端口占用退出码，在 Linux 上还没复跑；`npm run smoke` 覆盖的是主链路（见
+  `docs/verification.md`）。
+- `core/video.ts` 的 `paintVideoFrame` 目前没有「导出时运行中」的快速冒烟断言，只验证了
+  最终成片能导出；帧级视觉回归仍需人眼或截图对比。
 
 ## 2026-11-14 的修复（摘要）
 

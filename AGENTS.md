@@ -5,18 +5,20 @@ Guitar Pro / MusicXML 曲谱播放器 + 动态曲谱视频工作台。纯前端�
 
 ## 运行
 
-```powershell
-npm install
+```bash
+npm ci
 npm start        # 构建 + 起服务 → http://127.0.0.1:4173/
 npm run typecheck
 npm run build
 npm run serve    # 只起服务（需先 build）
+npm run smoke    # geckodriver + 本机 Firefox 的端到端回归（需先 build）
 ```
 
-必须走 http(s)，不能 `file://`（worker / fetch 会被拦）。导出依赖 WebCodecs → **Edge**
-（本机唯一 Chromium）。验收门槛：`typecheck` + `build` + 过一遍「载入 → 播放 → 工作台 → 导出」。
+必须走 http(s)，不能 `file://`（worker / fetch 会被拦）。导出依赖 WebCodecs → **Firefox 160**
+（本机唯一浏览器，没有 Chromium 系）。验收门槛：`typecheck` + `build` + `npm run smoke`
+（「载入 → 播放 → 工作台 → 导出」全在里面）。
 
-端口/PowerShell 写法、代理与沙箱坑见 `docs/local-env.md`。
+端口写法、拷贝遗留、geckodriver 安装与浏览器 console 捕获见 `docs/local-env.md`。
 
 ## 硬性规则
 
@@ -40,7 +42,8 @@ npm run serve    # 只起服务（需先 build）
 |---|---|
 | `core/` | 全部业务代码（播放器 / 工作台 / 渲染 / 导出 / i18n / 样式） |
 | `src/main.ts` | 外壳：React 绑定 / 语言 / 资源路径（唯一与宿主相关） |
-| `scripts/` | `build.mjs`（esbuild + 拷资源）、`serve.mjs`、`static-server.cjs` |
+| `scripts/` | `build.mjs`（esbuild + 拷资源）、`serve.mjs`、`static-server.cjs`、`smoke.mjs`（geckodriver 回归） |
+| `scripts/fixtures/` | 冒烟用的小曲谱（`smoke.musicxml`） |
 | `brand/` | 站点图标与 logo（构建时拷到 `dist/brand/`） |
 | `vendor/` | alphaTab worker/core、SMuFL 字体、Sonivox 音色库（不要手改） |
 | `.github/workflows/pages.yml` | GitHub Pages 构建与部署 |
