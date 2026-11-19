@@ -30,8 +30,17 @@
   疑为宿主插件侧消费。
 - 静态服务不支持 `Range` / `ETag`（alphaTab 整取，不影响功能）。畸形请求与端口占用路径
   已于 2026-11-20 在 Linux 复验（400 / 404 / 退出码 1），见 `docs/verification.md`。
+- **存疑待验证**：无内嵌音频导出用恒等 syncPoints，隐含假设 `exportAudio`（useSyncPoints:false）
+  合成的样本时长 == `scoreTimelineMs`（两者来自 alphaTab 不同代码路径）。若合成含 release 尾巴
+  导致音频略长，曲尾可能出现游标停格或提前裁切。验证法：找一首含 rit./tempo automation 的谱，
+  比较 WAV 时长与 scoreTimelineMs 差值，超出几十 ms 才算实锤。
+- **存疑待验证**：工作台预览拖动进度条会无条件暂停播放（`video-studio.tsx` 的 `seek`）；可能是
+  刻意（重拖后重新对齐媒体时钟），也可能是漏了续播。验证法：播放中拖时间轴，若产品期望续播
+  需在 seeked 后按原 playingRef 恢复。
+- **小项**：拖入大文件（上限 100 MB）时 `await file.arrayBuffer()` 窗口内旧谱继续发声直至
+  buildApi 销毁；先 `api.pause()` 再 await 即可，影响瞬时。
 - 2026-11-14 那份 Windows 矩阵里的长谱（300 小节）在 Linux 上还没复跑；垃圾 `.gp5` 失败
-  路径已并入 `npm run smoke`（17 步之一），不再需要手工验证。
+  路径已并入 `npm run smoke`（18 步之一），不再需要手工验证。
 - `core/video.ts` 的 `paintVideoFrame` 目前没有「导出时运行中」的快速冒烟断言，只验证了
   最终成片能导出；帧级视觉回归仍需人眼或截图对比。
 
