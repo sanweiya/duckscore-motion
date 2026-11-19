@@ -16,7 +16,7 @@ npm run smoke    # geckodriver + 本机 Firefox 的端到端回归（需先 buil
 
 必须走 http(s)，不能 `file://`（worker / fetch 会被拦）。导出依赖 WebCodecs → **Firefox 160**
 （本机唯一浏览器，没有 Chromium 系）。验收门槛：`typecheck` + `build` + `npm run smoke`
-（「载入 → 播放 → 工作台 → 导出 → 坏谱失败恢复」全在里面）。
+（「载入 → 播放 → 工作台 → 导出 → 坏谱失败恢复 → 外部媒体变速」全在里面）。
 
 端口写法、拷贝遗留、geckodriver 安装与浏览器 console 捕获见 `docs/local-env.md`。
 

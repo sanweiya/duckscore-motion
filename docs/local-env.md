@@ -106,8 +106,8 @@ SMOKE_URL=http://127.0.0.1:4173 npm run smoke  # 复用已在跑的服务
 - 覆盖：preflight → 起服务 → 起 geckodriver → 建会话 → 控制台捕获自检 → 导入曲谱 →
   播放推进 → 工作台画布 → 三种取景 → 深色主题 → 三个 localStorage 键 → 导出 720p 视频 →
   校验下载文件头（EBML / ftyp）→ 中英 i18n → 坏谱失败路径（错误 toast + 空投区恢复 +
-  同页重载好谱）→ 无 console error。
-- 实测 17/17 通过，约 16–24 s（headless）。
+  同页重载好谱）→ 外部媒体 0.5× 变速与 seek → 无 console error。
+- 实测 18/18 通过，约 18–28 s（headless）。
 
 ### geckodriver 是怎么装上的
 

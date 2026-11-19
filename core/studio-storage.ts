@@ -129,7 +129,10 @@ function sanitizeLayout(value: unknown, base: LayoutSettings): LayoutSettings {
     stretch: numberIn(value.stretch, base.stretch, 0.2, 2),
     barsPerRow: bars === 0 ? -1 : bars,
     voice2: Math.round(numberIn(value.voice2, base.voice2, 20, 100)),
-    fonts: sanitizeFonts(value.fonts),
+    // `sanitizeFonts` returns {} for a missing/invalid field, which would
+    // silently drop the base defaults (e.g. the barNumber serif override);
+    // fall back to the base copy for the field itself, as documented above.
+    fonts: isRecord(value.fonts) ? sanitizeFonts(value.fonts) : { ...base.fonts },
     colors: sanitizeColors(value.colors),
   };
 }

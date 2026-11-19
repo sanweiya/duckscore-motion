@@ -223,6 +223,10 @@ export function Player(props: { t?: Translate }): React.ReactElement {
   const barWidthsRef = useRef<Record<number, number>>({});
   const barWidthBasesRef = useRef<Map<number, number> | null>(null);
   const manualSystemsRef = useRef(false);
+  // Set when a layout-mode switch needs the stored bar widths re-applied after
+  // the next render (alphaTab only consumes displayWidth in horizontal and
+  // displayScale in page, so the switch itself drops the other mode's override).
+  const pendingWidthsReplayRef = useRef(false);
   const notationRef = useRef<NotationSettings>({ standard: true, tab: true });
   const notationTouchedRef = useRef(false);
   const speedRef = useRef(1);
@@ -406,7 +410,11 @@ export function Player(props: { t?: Translate }): React.ReactElement {
     if (!api || !media || !externalRef.current) return;
     const output = mediaOutput();
     if (!output || typeof output.updatePosition !== 'function' || !Number.isFinite(media.currentTime)) return;
-    output.updatePosition((media.currentTime / (media.playbackRate || 1)) * 1000);
+    // Media (backing-track) milliseconds: alphaTab converts them to the
+    // user-domain position itself (`mainTimePositionFromBackingTrack` already
+    // divides by playbackSpeed), so applying the rate here would desynchronize
+    // the cursor from the audio at any speed other than 1x.
+    output.updatePosition(media.currentTime * 1000);
   }, [mediaOutput]);
 
   const startMediaPump = useCallback(() => {
@@ -444,7 +452,11 @@ export function Player(props: { t?: Translate }): React.ReactElement {
         media.volume = clamp(value, 0, 1);
       },
       seekTo(time: number) {
-        const target = Math.max(0, (time * media.playbackRate) / 1000);
+        // `time` arrives already converted by alphaTab
+        // (`mainTimePositionToBackingTrack` applies the playbackSpeed factor),
+        // so multiplying by the media rate here would seek to a wrong spot at
+        // any speed other than 1x.
+        const target = Math.max(0, time / 1000);
         const bounded = Number.isFinite(media.duration) && media.duration > 0 ? Math.min(media.duration, target) : target;
         try { media.currentTime = bounded; } catch { /* ignore */ }
       },
@@ -493,6 +505,92 @@ export function Player(props: { t?: Translate }): React.ReactElement {
   const failLoad = useCallback((message: string) => {
     setError(message);
     setStatus(apiRef.current?.score ? 'ready' : 'empty');
+  }, []);
+
+  const applyBarWidths = useCallback((widths: Record<number, number>) => {
+    barWidthsRef.current = widths;
+    setBarWidths(widths);
+    const api = apiRef.current;
+    if (!api?.score) return;
+    const score = api.score;
+    const track = score.tracks.find((candidate: any) => candidate.index === trackIndexRef.current) ?? api.score.tracks[0];
+    if (!track) return;
+
+    const factorFor = (index: number) => {
+      const value = widths[index + 1];
+      return typeof value === 'number' ? clamp(value, 50, 200) / 100 : 1;
+    };
+    const hasWidths = Object.keys(widths).length > 0;
+    const horizontal = playerLayoutRef.current.mode === 'horizontal';
+
+    const resetPageOverrides = () => {
+      for (const staff of track.staves) {
+        for (const bar of staff.bars) bar.displayScale = 1;
+      }
+      for (const bar of score.masterBars) bar.displayScale = 1;
+      api.settings.display.systemsLayoutMode = alphaTab.SystemsLayoutMode.Automatic;
+      manualSystemsRef.current = false;
+    };
+    const resetHorizontalOverrides = () => {
+      for (const staff of track.staves) {
+        for (const bar of staff.bars) bar.displayWidth = -1;
+      }
+      for (const bar of score.masterBars) bar.displayWidth = -1;
+      barWidthBasesRef.current = null;
+    };
+
+    if (!hasWidths) {
+      resetPageOverrides();
+      resetHorizontalOverrides();
+      api.updateSettings();
+      api.render();
+      return;
+    }
+
+    if (horizontal) {
+      if (manualSystemsRef.current) resetPageOverrides();
+      if (!barWidthBasesRef.current) {
+        const bases = new Map<number, number>();
+        const displayScale = api.settings.display.scale || 1;
+        for (const system of api.boundsLookup?.staffSystems ?? []) {
+          for (const bar of system.bars) {
+            bases.set(bar.index, bar.realBounds.w / displayScale);
+          }
+        }
+        barWidthBasesRef.current = bases;
+      }
+      const bases = barWidthBasesRef.current;
+      for (const staff of track.staves) {
+        for (const bar of staff.bars) {
+          const base = bases.get(bar.index);
+          if (base && base > 0) bar.displayWidth = base * factorFor(bar.index);
+        }
+      }
+      for (const bar of score.masterBars) {
+        const base = bases.get(bar.index);
+        if (base && base > 0) bar.displayWidth = base * factorFor(bar.index);
+      }
+      api.render();
+      return;
+    }
+
+    if (barWidthBasesRef.current) resetHorizontalOverrides();
+    if (!manualSystemsRef.current) {
+      const systems = (api.boundsLookup?.staffSystems ?? []).map((system) => system.bars.length).filter((count) => count > 0);
+      if (systems.length > 0) {
+        track.systemsLayout = systems;
+        track.defaultSystemsLayout = systems[0];
+        api.settings.display.systemsLayoutMode = alphaTab.SystemsLayoutMode.UseModelLayout;
+        manualSystemsRef.current = true;
+      }
+    }
+    if (!manualSystemsRef.current) return;
+    for (const staff of track.staves) {
+      for (const bar of staff.bars) bar.displayScale = factorFor(bar.index);
+    }
+    for (const bar of score.masterBars) bar.displayScale = factorFor(bar.index);
+    api.updateSettings();
+    api.render();
   }, []);
 
   const bindApi = useCallback((api: alphaTab.AlphaTabApi, token: number) => {
@@ -579,6 +677,10 @@ export function Player(props: { t?: Translate }): React.ReactElement {
       setStatus('ready');
       setDuration(api.endTime || 0);
       durationRef.current = api.endTime || 0;
+      if (pendingWidthsReplayRef.current) {
+        pendingWidthsReplayRef.current = false;
+        applyBarWidths(barWidthsRef.current);
+      }
     });
 
     api.playerReady.on(() => {
@@ -667,7 +769,7 @@ export function Player(props: { t?: Translate }): React.ReactElement {
         setStatus(api.score ? 'ready' : 'empty');
       }
     });
-  }, [applyExternalSync, attachExternalHandler, failLoad, pushMediaPosition, startMediaPump, stopMediaPump, t]);
+  }, [applyBarWidths, applyExternalSync, attachExternalHandler, failLoad, pushMediaPosition, startMediaPump, stopMediaPump, t]);
 
   const buildApi = useCallback((externalMode: boolean) => {
     const token = ++loadTokenRef.current;
@@ -733,6 +835,7 @@ export function Player(props: { t?: Translate }): React.ReactElement {
   }, []);
 
   const applyPlayerLayout = useCallback((next: LayoutSettings) => {
+    const modeChanged = playerLayoutRef.current.mode !== next.mode;
     playerLayoutRef.current = next;
     setPlayerLayout(next);
     const api = apiRef.current;
@@ -752,6 +855,12 @@ export function Player(props: { t?: Translate }): React.ReactElement {
     api.settings.display.resources.scoreInfoColor = scoreColor(next.colors.info);
     applyFontOverrides(api, next.fonts);
     api.updateSettings();
+    // The width sliders still show the stored values after a mode switch, so
+    // the score must honour them again: replay the stored widths once the
+    // new-mode render has produced a fresh bounds lookup.
+    if (modeChanged && Object.keys(barWidthsRef.current).length > 0) {
+      pendingWidthsReplayRef.current = true;
+    }
     scheduleRender();
   }, [scheduleRender]);
 
@@ -760,92 +869,6 @@ export function Player(props: { t?: Translate }): React.ReactElement {
   // stay untouched, and switching back to the player shows its own layout.
   const applyStudioLayout = useCallback((next: LayoutSettings) => {
     setStudioLayout(next);
-  }, []);
-
-  const applyBarWidths = useCallback((widths: Record<number, number>) => {
-    barWidthsRef.current = widths;
-    setBarWidths(widths);
-    const api = apiRef.current;
-    if (!api?.score) return;
-    const score = api.score;
-    const track = score.tracks.find((candidate: any) => candidate.index === trackIndexRef.current) ?? api.score.tracks[0];
-    if (!track) return;
-
-    const factorFor = (index: number) => {
-      const value = widths[index + 1];
-      return typeof value === 'number' ? clamp(value, 50, 200) / 100 : 1;
-    };
-    const hasWidths = Object.keys(widths).length > 0;
-    const horizontal = playerLayoutRef.current.mode === 'horizontal';
-
-    const resetPageOverrides = () => {
-      for (const staff of track.staves) {
-        for (const bar of staff.bars) bar.displayScale = 1;
-      }
-      for (const bar of score.masterBars) bar.displayScale = 1;
-      api.settings.display.systemsLayoutMode = alphaTab.SystemsLayoutMode.Automatic;
-      manualSystemsRef.current = false;
-    };
-    const resetHorizontalOverrides = () => {
-      for (const staff of track.staves) {
-        for (const bar of staff.bars) bar.displayWidth = -1;
-      }
-      for (const bar of score.masterBars) bar.displayWidth = -1;
-      barWidthBasesRef.current = null;
-    };
-
-    if (!hasWidths) {
-      resetPageOverrides();
-      resetHorizontalOverrides();
-      api.updateSettings();
-      api.render();
-      return;
-    }
-
-    if (horizontal) {
-      if (manualSystemsRef.current) resetPageOverrides();
-      if (!barWidthBasesRef.current) {
-        const bases = new Map<number, number>();
-        const displayScale = api.settings.display.scale || 1;
-        for (const system of api.boundsLookup?.staffSystems ?? []) {
-          for (const bar of system.bars) {
-            bases.set(bar.index, bar.realBounds.w / displayScale);
-          }
-        }
-        barWidthBasesRef.current = bases;
-      }
-      const bases = barWidthBasesRef.current;
-      for (const staff of track.staves) {
-        for (const bar of staff.bars) {
-          const base = bases.get(bar.index);
-          if (base && base > 0) bar.displayWidth = base * factorFor(bar.index);
-        }
-      }
-      for (const bar of score.masterBars) {
-        const base = bases.get(bar.index);
-        if (base && base > 0) bar.displayWidth = base * factorFor(bar.index);
-      }
-      api.render();
-      return;
-    }
-
-    if (barWidthBasesRef.current) resetHorizontalOverrides();
-    if (!manualSystemsRef.current) {
-      const systems = (api.boundsLookup?.staffSystems ?? []).map((system) => system.bars.length).filter((count) => count > 0);
-      if (systems.length > 0) {
-        track.systemsLayout = systems;
-        track.defaultSystemsLayout = systems[0];
-        api.settings.display.systemsLayoutMode = alphaTab.SystemsLayoutMode.UseModelLayout;
-        manualSystemsRef.current = true;
-      }
-    }
-    if (!manualSystemsRef.current) return;
-    for (const staff of track.staves) {
-      for (const bar of staff.bars) bar.displayScale = factorFor(bar.index);
-    }
-    for (const bar of score.masterBars) bar.displayScale = factorFor(bar.index);
-    api.updateSettings();
-    api.render();
   }, []);
 
   const changeBarWidth = useCallback((index: number, value: number) => {

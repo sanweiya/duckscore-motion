@@ -21,7 +21,7 @@
  * SMOKE_HEADLESS=0, SMOKE_TIMEOUT (per-wait ms, default 60000).
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -274,6 +274,37 @@ return { width: canvas.width, height: canvas.height, ink, opaque, total: data.le
 `;
 
 const canvasInk = (driver) => driver.exec(CANVAS_INK);
+
+/**
+ * A tiny but real PCM WAV for the external-media (audio sync) path. Generated
+ * at runtime instead of committing megabytes of fixture: the browser only
+ * needs something decodable with a known duration.
+ */
+function writeWavFixture(file, durationSec, sampleRate) {
+  const samples = Math.round(durationSec * sampleRate);
+  const buffer = Buffer.alloc(44 + samples * 2);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + samples * 2, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20); // PCM
+  buffer.writeUInt16LE(1, 22); // mono
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i++) {
+    // A quiet 220 Hz sine: a real signal for the decoder, inaudible under the
+    // session's zero volume scale.
+    const amplitude = Math.sin((i / sampleRate) * 2 * Math.PI * 220) * 600;
+    buffer.writeInt16LE(Math.round(amplitude), 44 + i * 2);
+  }
+  writeFileSync(file, buffer);
+  return file;
+}
 
 // ---------------------------------------------------------------- main flow
 
@@ -677,6 +708,91 @@ async function main() {
     // final strict "no console error" check is not weakened for anything else.
     consoleBaseline = driverLog.length;
     return `toast + drop zone restored, score recovered (${newLines.length} expected log line(s))`;
+  });
+
+  await step('external media speed', async () => {
+    // Audio-sync mode with a real media element. The regression this guards:
+    // alphaTab converts between user-domain and media-domain milliseconds
+    // itself (dividing/multiplying by playbackSpeed), so the app must push
+    // media.currentTime as-is and seek with the already-converted value.
+    // A double conversion made the position advance at 2x wall at 0.5x speed
+    // and seek to rate^2 spots.
+    const mediaFixture = writeWavFixture(path.join(downloadDir, 'smoke-media.wav'), 10, 16_000);
+    const mediaInput = await driver.find('input[accept="audio/*,video/*"]');
+    check(!!mediaInput, 'the audio-sync file input is missing');
+    await driver.setFileInput(mediaInput, mediaFixture);
+    await waitFor('the external media to attach', async () => {
+      const value = await driver.exec(`
+        const api = window.__gsp ? window.__gsp.getApi() : null;
+        const media = document.querySelector('.gsp-media-holder video');
+        return {
+          score: !!api?.score,
+          media: media && media.readyState >= 1 && Number.isFinite(media.duration) && media.duration > 0,
+        };
+      `);
+      return value?.score && value?.media ? value : null;
+    }, 20_000);
+
+    // 0.5x through the real speed control: open the settings panel first (the
+    // speed select only exists while the panel is mounted), then drive the
+    // React select via its native value setter + a change event. The right
+    // cluster is [audio, tracks, settings, studio CTA] - the settings button
+    // is second to last.
+    await driver.exec(`
+      const buttons = document.querySelectorAll('.gsp-player-right .gsp-player-btn');
+      const settings = buttons[buttons.length - 2];
+      if (!settings) return false;
+      settings.click();
+      return true;
+    `);
+    await waitFor('the settings panel', async () => {
+      return driver.exec(`return !!document.getElementById('gsp-speed');`);
+    }, 10_000);
+    await driver.exec(`
+      const select = document.getElementById('gsp-speed');
+      if (!select) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(select, '0.5');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    `);
+
+    await waitFor('external playback to start', async () => {
+      const value = await driver.exec(`
+        const api = window.__gsp ? window.__gsp.getApi() : null;
+        const media = document.querySelector('.gsp-media-holder video');
+        if (!api || !media) return null;
+        if (media.paused) { try { api.play(); } catch { /* not ready yet */ } }
+        return !media.paused && media.currentTime > 0 ? true : null;
+      `);
+      return value;
+    }, 20_000);
+
+    const readClocks = `
+      const api = window.__gsp.getApi();
+      const media = document.querySelector('.gsp-media-holder video');
+      return { pos: api.timePosition, media: media.currentTime, rate: media.playbackRate };
+    `;
+    const before = await driver.exec(readClocks);
+    check(before.rate === 0.5, `media playbackRate is ${before.rate}, expected 0.5`);
+    await sleep(3_000);
+    const after = await driver.exec(readClocks);
+    // The user-domain position must advance at wall-clock speed regardless of
+    // the playback rate; the old double conversion advanced it at rate^-1.
+    const advanced = after.pos - before.pos;
+    check(Math.abs(advanced - 3_000) <= 700, `position advanced ${advanced.toFixed(0)} ms in 3 s (expected ~3000)`);
+    const mediaAdvanced = after.media - before.media;
+    check(Math.abs(mediaAdvanced - 1.5) <= 0.4, `media advanced ${mediaAdvanced.toFixed(2)} s in 3 s (expected ~1.5 at 0.5x)`);
+
+    // Seek: user ms x rate = media seconds (the conversion belongs to
+    // alphaTab; multiplying again lands at rate^2).
+    await driver.exec(`window.__gsp.getApi().pause(); return true;`);
+    await sleep(200);
+    await driver.exec(`window.__gsp.getApi().timePosition = 2000; return true;`);
+    await sleep(300);
+    const seek = await driver.exec(readClocks);
+    check(Math.abs(seek.media - 1.0) <= 0.15, `seek to 2000 user ms landed at media ${seek.media.toFixed(2)} s (expected 1.0 at 0.5x)`);
+    return `0.5x: position tracks wall clock, seek 2000 ms -> media 1.0 s`;
   });
 }
 

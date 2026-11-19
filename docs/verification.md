@@ -4,7 +4,7 @@
 
 1. `npm run typecheck` —— 0 错。
 2. `npm run build` —— 产物完整。
-3. `npm run smoke` —— geckodriver + 本机 Firefox 的端到端回归（下面详述），17/17 通过。
+3. `npm run smoke` —— geckodriver + 本机 Firefox 的端到端回归（下面详述），18/18 通过。
 4. 需要人眼确认的（署名位置、游标手感、取景构图）另外开
    `SMOKE_HEADLESS=0 npm run smoke` 或 `npm start` 手点一遍。
 
@@ -15,13 +15,14 @@
 | 项目 | 结果 |
 |---|---|
 | `typecheck` / `build` / `serve` | 全绿；build 约 0.3 s，`dist/` 22 个文件 / 16 MB |
-| `npm run smoke` | **17/17 通过**，约 16–24 s（连起服务 + 起浏览器 + 导出） |
+| `npm run smoke` | **18/18 通过**，约 18–28 s（连起服务 + 起浏览器 + 导出 + 外部媒体） |
 | `dist/` 资源 | `index.html` `app.js` `app.css` `app.js.map` `brand/*` `assets/alphaTab.{worker.js,mjs,core.mjs}` `assets/font/Bravura.woff2` `assets/soundfont/sonivox.sf2` 全部 200 |
 | 载入曲谱 | MusicXML 经真实 `<input type=file>` 导入 → alphaTab SVG 渲染（3 小节谱 2 个 svg），`masterBars=3`、`tracks=1` |
 | 播放 | 播放键推进时钟（实测 `timePosition` 427 ms）；`api.play()` 在合成器就绪前返回 false，脚本先探测就绪 |
 | 工作台 | canvas 960×720（4:3）；横向 0.41% 墨迹、页面（单行）0.60%、页面 0.62%；深色主题把页边从 luma 255 变 0 |
 | 导出 | 720p/60fps WebM 实际导出成功，190 KiB，EBML 头 `1a45dfa3`，文件名 `曲名-分辨率-fps-日期.webm` |
 | 失败路径 | 垃圾 `.gp5` → 错误 toast + 空投区恢复、无卡死 spinner；同页再载好谱成功（alphaTab 按预期打 1 条解析错误日志，由该步骤自行校验并推进 console 基线） |
+| 外部媒体变速 | 生成 10 s WAV 走真实音频同步入口，0.5× 下断言：用户域位置按**墙钟**推进（3 s ≈ 3000 ms，双重换算的旧 bug 会得 6000 ms）、媒体位置按 0.5× 推进、seek 2000 ms 用户时间落到媒体 1.0 s（旧 bug 落 0.5 s） |
 | i18n | `?lang=zh` / `?lang=en` 都完整，`<html lang>` 跟随语言（`zh-CN` / `en`） |
 | 本地存储 | `layout.v1` / `.studio.v1` / `.export.v1` 三键都写入 |
 | 控制台 | 无 error（捕获方式见 `docs/local-env.md`「浏览器 console 怎么拿」） |
@@ -65,7 +66,9 @@ Linux 上还没复跑，需要时手工验证。
 10. `?lang=en` / `?lang=zh` 各开一次，检查 `<html lang>` 与空状态文案。
 11. 喂坏谱 `scripts/fixtures/garbage.gp5`：断言错误 toast 出现、空投区回来、spinner 不卡死；
     然后同一页再喂好谱断言恢复（alphaTab 会打 1 条预期解析错误日志，步骤内校验后推进基线）。
-12. 扫 geckodriver 日志里 `JavaScript error:` / `console.error:` 行（过滤浏览器自身噪声）。
+12. 外部媒体 + 变速：运行时生成 10 s WAV 喂给音频同步入口，经真实速度下拉设 0.5×，
+    播放中断言位置按墙钟推进、媒体按速率推进，暂停后 seek 2000 ms 断言媒体落点 = 2000×0.5。
+13. 扫 geckodriver 日志里 `JavaScript error:` / `console.error:` 行（过滤浏览器自身噪声）。
 
 `?debug=1` 在 `window.__gsp` 上暴露：
 

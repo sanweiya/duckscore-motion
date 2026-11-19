@@ -372,14 +372,31 @@ type ExportAudioCodec = 'opus' | 'aac';
 
 async function audioCodecSupported(codec: ExportAudioCodec): Promise<boolean> {
   if (!('AudioEncoder' in window) || !('AudioData' in window)) return false;
+  const config = {
+    codec: codec === 'aac' ? 'mp4a.40.2' : 'opus',
+    sampleRate: AUDIO_RATE,
+    numberOfChannels: 2,
+    bitrate: 128_000,
+  };
   try {
-    const support = await AudioEncoder.isConfigSupported({
-      codec: codec === 'aac' ? 'mp4a.40.2' : 'opus',
-      sampleRate: AUDIO_RATE,
-      numberOfChannels: 2,
-      bitrate: 128_000,
-    });
-    return support.supported === true;
+    const support = await AudioEncoder.isConfigSupported(config);
+    if (support.supported !== true) return false;
+  } catch {
+    return false;
+  }
+  // `isConfigSupported` does not guarantee a configurable encoder: a busy
+  // hardware session or a momentary resource shortage can still make
+  // `configure` throw, and `encodeAudio` treats that as fatal. Probe for real
+  // so a failing codec degrades to the existing silent-export notice instead
+  // of discarding the whole export after minutes of audio synthesis.
+  try {
+    const encoder = new AudioEncoder({ output: () => {}, error: () => {} });
+    try {
+      encoder.configure(config);
+    } finally {
+      try { encoder.close(); } catch { /* ignore */ }
+    }
+    return true;
   } catch {
     return false;
   }

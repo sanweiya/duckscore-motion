@@ -83,8 +83,6 @@ export interface VideoScore {
     bottom: number;
     lineRight: number;
     firstNoteX: number;
-    firstNoteBottom: number;
-    secondBarX: number;
     /**
      * Right edge of the first rendered partial: in horizontal layout the surface
      * is a single long line sliced into page-wide partials, so this is where the
@@ -284,12 +282,29 @@ function svgToImage(svg: string, fontCss: string): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(blob);
   return new Promise((resolve, reject) => {
     const image = new Image();
+    let done = false;
+    // Embedded data-URI fonts have kept some Firefox builds from ever firing
+    // onload/onerror; without this guard the whole render would hang forever
+    // (renderVideoScore itself is bounded, tile rasterization was not).
+    const guard = window.setTimeout(() => {
+      if (done) return;
+      done = true;
+      image.src = '';
+      URL.revokeObjectURL(url);
+      reject(new Error('乐谱 SVG 光栅化超时'));
+    }, 60_000);
     image.decoding = 'async';
     image.onload = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
       URL.revokeObjectURL(url);
       resolve(image);
     };
     image.onerror = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
       URL.revokeObjectURL(url);
       reject(new Error('乐谱 SVG 光栅化失败'));
     };
@@ -302,11 +317,19 @@ function parsePx(value: string | null | undefined, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+/** A handle for `waitForRender`: await `promise`, or `dispose()` to settle it early. */
+interface RenderWait {
+  promise: Promise<void>;
+  /** Detach the listeners and the timeout guard (fails the pending promise). */
+  dispose: () => void;
+}
+
 /** Wait until alphaTab has painted every partial into the offscreen surface. */
-function waitForRender(api: AlphaTabApi): Promise<void> {
-  return new Promise((resolve, reject) => {
+function waitForRender(api: AlphaTabApi): RenderWait {
+  let finish: (error?: unknown) => void = () => {};
+  const promise = new Promise<void>((resolve, reject) => {
     let settled = false;
-    const finish = (error?: unknown) => {
+    const settle = (error?: unknown) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -315,12 +338,14 @@ function waitForRender(api: AlphaTabApi): Promise<void> {
       if (error) reject(error);
       else resolve();
     };
-    const timer = window.setTimeout(() => finish(new Error('乐谱渲染超时')), 90_000);
+    const timer = window.setTimeout(() => settle(new Error('乐谱渲染超时')), 90_000);
     const offFinish = api.postRenderFinished.on(() => {
-      window.setTimeout(() => finish(), 80);
+      window.setTimeout(() => settle(), 80);
     });
-    const offError = api.error.on((error) => finish(error));
+    const offError = api.error.on((error) => settle(error));
+    finish = settle;
   });
+  return { promise, dispose: () => finish(new Error('乐谱渲染已取消')) };
 }
 
 /**
@@ -431,10 +456,14 @@ export async function renderVideoScore(
   try {
     fontCss = await loadBravuraCss();
     const rendered = waitForRender(api);
-    rendered.catch(() => undefined);
     const loaded = api.load(options.bytes, [options.trackIndex]);
-    if (!loaded) throw new Error('无法加载该乐谱文件');
-    await rendered;
+    // A synchronous load failure throws below; dispose first so the 90 s
+    // timeout guard and the event listeners do not pin the destroyed api.
+    if (!loaded) {
+      rendered.dispose();
+      throw new Error('无法加载该乐谱文件');
+    }
+    await rendered.promise;
 
     if (options.barWidths && Object.keys(options.barWidths).length > 0) {
       const score = api.score as any;
@@ -462,7 +491,7 @@ export async function renderVideoScore(
           }
           const rerender = waitForRender(api);
           api.render();
-          await rerender;
+          await rerender.promise;
         } else {
           const systems = (api.boundsLookup?.staffSystems ?? [])
             .map((system) => system.bars.length)
@@ -478,7 +507,7 @@ export async function renderVideoScore(
             api.updateSettings();
             const rerender = waitForRender(api);
             api.render();
-            await rerender;
+            await rerender.promise;
           }
         }
         await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
@@ -490,7 +519,12 @@ export async function renderVideoScore(
     const surface = host.querySelector<HTMLElement>('.at-surface');
     if (!surface) throw new Error('未找到乐谱渲染结果');
 
-    const tiles: VideoTile[] = [];
+    // Serialize every partial first, then rasterize in parallel batches: the
+    // tiles have no data dependencies and image decoding parallelizes well,
+    // while a strictly serial loop made long-score preparation time grow
+    // linearly with the number of partials. Batches cap the transient decode
+    // memory; tile order (and therefore all geometry) is unchanged.
+    const pending: { x: number; y: number; w: number; h: number; svg: string }[] = [];
     for (const child of Array.from(surface.children) as HTMLElement[]) {
       const svg = child.querySelector('svg');
       if (!svg) continue;
@@ -500,20 +534,31 @@ export async function renderVideoScore(
       const h = parsePx(child.style.height, parsePx(svg.getAttribute('height')));
       if (w <= 0 || h <= 0) continue;
       const serialized = new XMLSerializer().serializeToString(svg);
-      // Centered SMuFL glyphs (clef, time signature, rests) extend to the left
-      // of their anchor. Give every tile a transparent gutter so those paths
-      // are not clipped by the SVG viewport.
-      const image = await svgToImage(
-        scaleSvgResolution(padSvg(serialized, TILE_PADDING), options.layoutMode === 'horizontal' ? 2 : 1),
-        fontCss,
-      );
-      tiles.push({
-        image,
-        x: x - TILE_PADDING,
-        y: y - TILE_PADDING,
-        w: w + TILE_PADDING * 2,
-        h: h + TILE_PADDING * 2,
+      pending.push({
+        x,
+        y,
+        w,
+        h,
+        // Centered SMuFL glyphs (clef, time signature, rests) extend to the
+        // left of their anchor. Give every tile a transparent gutter so those
+        // paths are not clipped by the SVG viewport.
+        svg: scaleSvgResolution(padSvg(serialized, TILE_PADDING), options.layoutMode === 'horizontal' ? 2 : 1),
       });
+    }
+    const tiles: VideoTile[] = [];
+    const RASTERIZE_BATCH = 8;
+    for (let start = 0; start < pending.length; start += RASTERIZE_BATCH) {
+      const batch = pending.slice(start, start + RASTERIZE_BATCH);
+      const images = await Promise.all(batch.map((entry) => svgToImage(entry.svg, fontCss)));
+      for (let i = 0; i < batch.length; i++) {
+        tiles.push({
+          image: images[i],
+          x: batch[i].x - TILE_PADDING,
+          y: batch[i].y - TILE_PADDING,
+          w: batch[i].w + TILE_PADDING * 2,
+          h: batch[i].h + TILE_PADDING * 2,
+        });
+      }
     }
     if (tiles.length === 0) throw new Error('乐谱没有可渲染的内容');
 
@@ -622,23 +667,16 @@ export async function renderVideoScore(
     // next to the notation, not next to the empty system padding.
     const firstBarLine = firstSystemBars[0]?.lineAlignedBounds;
     const lineBox = firstBarLine && firstBarLine.h > 0 ? firstBarLine : firstBarBounds;
-    const firstBeatModel = (track as any)?.staves?.[0]?.bars?.[0]?.voices?.[0]?.beats?.[0];
-    const firstBeatBounds = firstBeatModel ? boundsLookup?.findBeat(firstBeatModel) : null;
     const creditAnchor = firstSystemBars.length > 0 && lineBox
       ? (() => {
           const right = Math.max(...firstSystemBars.map((bar: any) => bar.realBounds.x + bar.realBounds.w));
           const noteXs = [...beats.values()].map((bounds) => bounds.x);
-          const noteBottom = firstBeatBounds?.realBounds
-            ? firstBeatBounds.realBounds.y + firstBeatBounds.realBounds.h
-            : lineBox.y + lineBox.h;
           const firstTile = tiles.reduce((left, tile) => (tile.x < left.x ? tile : left), tiles[0]);
           return {
             top: lineBox.y + offsetY,
             bottom: lineBox.y + lineBox.h + offsetY,
             lineRight: right + offsetX,
             firstNoteX: (noteXs.length ? Math.min(...noteXs) : firstBarBounds.x) + offsetX,
-            firstNoteBottom: noteBottom + offsetY,
-            secondBarX: (firstSystemBars[1]?.realBounds.x ?? firstBarBounds.x) + offsetX,
             firstTileRight: firstTile.x + firstTile.w - TILE_PADDING,
           };
         })()
@@ -865,6 +903,58 @@ function truncate(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return `${text.slice(0, Math.max(1, low))}…`;
 }
 
+/**
+ * paintVideoFrame runs thousands of times per export, and some of its results
+ * are frame invariants: the truncated header lines are pure `measureText`
+ * outputs for a fixed (font, width, text). Cache them; the measureText binary
+ * search is the expensive part of the header, and the fonts involved are
+ * document fonts, so the widths never change mid-render.
+ */
+const truncateCache = new Map<string, string>();
+function truncateCached(ctx: CanvasRenderingContext2D, font: string, text: string, maxWidth: number): string {
+  const key = `${font}\u0000${Math.round(maxWidth)}\u0000${text}`;
+  const hit = truncateCache.get(key);
+  if (hit !== undefined) return hit;
+  const truncated = truncate(ctx, text, maxWidth);
+  if (truncateCache.size > 256) truncateCache.clear();
+  truncateCache.set(key, truncated);
+  return truncated;
+}
+
+/**
+ * Backdrop gradients are fixed per (canvas size, theme); recreating them every
+ * frame is pure overhead in the 60fps preview loop and in exports. Keyed by
+ * context so a gradient is never shared across different canvases.
+ */
+const backdropCache = new WeakMap<CanvasRenderingContext2D, Map<string, { background: CanvasGradient; glow: CanvasGradient }>>();
+function backdropFor(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  dark: boolean,
+  palette: { backdropFrom: string; backdropMid: string; backdropTo: string; glow: string },
+): { background: CanvasGradient; glow: CanvasGradient } {
+  let byKey = backdropCache.get(ctx);
+  if (!byKey) {
+    byKey = new Map();
+    backdropCache.set(ctx, byKey);
+  }
+  const key = `${width}x${height}:${dark ? 'dark' : 'light'}`;
+  let pair = byKey.get(key);
+  if (!pair) {
+    const background = ctx.createLinearGradient(0, 0, width, height);
+    background.addColorStop(0, palette.backdropFrom);
+    background.addColorStop(0.55, palette.backdropMid);
+    background.addColorStop(1, palette.backdropTo);
+    const glow = ctx.createRadialGradient(width * 0.82, -height * 0.18, 0, width * 0.82, -height * 0.18, height * 0.9);
+    glow.addColorStop(0, palette.glow);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    pair = { background, glow };
+    byKey.set(key, pair);
+  }
+  return pair;
+}
+
 function fontStack(value: string | undefined, fallback: string): string {
   const entries = value
     ?.split(',')
@@ -1026,16 +1116,9 @@ export function paintVideoFrame(
   ctx.clearRect(0, 0, width, height);
 
   if (showMargins) {
-    const background = ctx.createLinearGradient(0, 0, width, height);
-    background.addColorStop(0, palette.backdropFrom);
-    background.addColorStop(0.55, palette.backdropMid);
-    background.addColorStop(1, palette.backdropTo);
+    const { background, glow } = backdropFor(ctx, width, height, dark, palette);
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, width, height);
-
-    const glow = ctx.createRadialGradient(width * 0.82, -height * 0.18, 0, width * 0.82, -height * 0.18, height * 0.9);
-    glow.addColorStop(0, palette.glow);
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, width, height);
   } else {
@@ -1051,17 +1134,17 @@ export function paintVideoFrame(
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = palette.title;
     ctx.font = `600 ${fontPx(score.fonts?.title?.size, width, 0.022)}px ${fontStack(score.fonts?.title?.family, 'ui-serif, Georgia, "Times New Roman", serif')}`;
-    const title = truncate(ctx, score.title || frame.trackLabel || 'Untitled score', Math.max(120, width - insetX * 2 - rightReserve));
+    const title = truncateCached(ctx, ctx.font, score.title || frame.trackLabel || 'Untitled score', Math.max(120, width - insetX * 2 - rightReserve));
     ctx.fillText(title, insetX, headerH * 0.45);
 
     ctx.fillStyle = palette.subtitle;
     ctx.font = `${fontPx(score.fonts?.subtitle?.size, width, 0.0105)}px ${fontStack(score.fonts?.subtitle?.family, 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif')}`;
     const subtitle = [score.subtitle, score.artist, score.album].filter(Boolean).join('  ·  ');
-    if (subtitle) ctx.fillText(truncate(ctx, subtitle, Math.max(120, width - insetX * 2 - rightReserve)), insetX, headerH * 0.69);
+    if (subtitle) ctx.fillText(truncateCached(ctx, ctx.font, subtitle, Math.max(120, width - insetX * 2 - rightReserve)), insetX, headerH * 0.69);
     if (score.credits) {
       ctx.fillStyle = palette.credits;
       ctx.font = `${fontPx(score.fonts?.info?.size, width, 0.009)}px ${fontStack(score.fonts?.info?.family, 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif')}`;
-      ctx.fillText(truncate(ctx, score.credits, Math.max(120, width - insetX * 2 - rightReserve)), insetX, headerH * 0.87);
+      ctx.fillText(truncateCached(ctx, ctx.font, score.credits, Math.max(120, width - insetX * 2 - rightReserve)), insetX, headerH * 0.87);
     }
 
     ctx.textAlign = 'right';

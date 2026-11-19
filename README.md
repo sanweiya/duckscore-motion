@@ -29,7 +29,7 @@ core/              全部业务代码（播放器、工作台、谱面渲染、�
 vendor/            alphaTab worker/core、SMuFL 字体、Sonivox 音色库、官方徽标
 scripts/build.mjs  esbuild 打包 + 复制 vendor → dist/
 scripts/serve.mjs  零依赖静态服务器
-scripts/smoke.mjs  geckodriver 驱动的端到端回归（载入→播放→工作台→导出→i18n→失败恢复）
+scripts/smoke.mjs  geckodriver 驱动的端到端回归（载入→播放→工作台→导出→i18n→失败恢复→外部媒体变速）
 scripts/fixtures/  冒烟用小曲谱（好谱 + 一个故意损坏的 .gp5）
 ```
 

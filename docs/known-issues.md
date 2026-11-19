@@ -17,8 +17,8 @@
 
 | 位置 | 情况 |
 |---|---|
-| `core/video.ts:1385` | 页面模式相机目标多加了 `layout.scoreTop`：代数上当前行落在 `0.38 * scoreH`（从画布顶算），而不是 `scoreTop + 0.38 * scoreH`。但 0.38 可能就是对现状调出来的系数，**先看成片再决定**。 |
-| `core/video.ts` 的 `creditAnchor.firstNoteX` | 输入 `bounds.x` 已含 `offsetX`，拼装时又加了一次；同一对象里其它字段都在未偏移坐标上加。影响范围仅单行/双谱表署名标横向位置，同样建议先截图确认。 |
+| `core/video.ts` 页面模式相机 `scrollFor` 的 `+ layout.scoreTop` | 代数上当前行落在 `0.38 * scoreH`（从画布顶算），而不是 `scoreTop + 0.38 * scoreH`。2026-11-20 补充佐证：同函数 singleLine 分支以**纸面**为参照系（代入后谱线中心落在 `scoreTop + scoreH/2`，对 showHeader 天然不变），page 分支却以**画布顶**为参照系——两分支参照系不一致，支持「scoreTop 属多加」。但 0.38 可能就是对现状调出来的系数，**仍先看成片再决定**。 |
+| `core/video.ts` 的 `creditAnchor.firstNoteX` | 输入 `bounds.x` 已含 `offsetX`，拼装时又加一次；2026-11-20 新佐证：同表达式 fallback 分支的 `firstBarBounds.x` 却是**完全未偏移**坐标——两个分支错得方向相反，正确值都应为单次偏移。横向默认 zoom 下署名比正确位置右偏几十输出像素。**仍先看成片**：这些位置是用户逐张确认过的，改锚点要用户点头。 |
 | `core/AGENTS.md` 的「同一 zoom 下两种单行取景谱表线距必须一致」 | 这条不变式没有实测验证过（需要逐像素量线距），仍按原文执行。 |
 
 ## 未做（记录备查）
@@ -42,3 +42,20 @@
 loading、载入失败后空状态消失、导出取消对 MIDI 合成无效、导出 blob 不回收、编码器 `configure`
 抛错泄漏会话、`<html lang>` 不跟随语言、toast/hover/focus 对比度不足、`export.note` 只写 WebM、
 `tsconfig` 缺 `isolatedModules`。逐条细节见 git log 的 `f9900b5`。
+
+## 2026-11-20 的修复（两轮深度审查，18/18 回归过）
+
+- **外部媒体变速双重换算**（高）：alphaTab 自己做用户域↔媒体域的 ÷/× 速率换算，应用侧
+  `pushMediaPosition` 又除了一次 `media.playbackRate`、`handler.seekTo` 又乘了一次 →
+  0.5× 下进度以 2× 墙钟推进、seek 落到速率² 的位置。已改为原样传媒体毫秒 / 已换算值，
+  并给 `npm run smoke` 加了 0.5× 变速 + seek 的端到端断言。
+- `audioCodecSupported` 只探 `isConfigSupported`，`configure` 临时失败会废掉整个导出；
+  改为真实「构造→configure→close」试探，失败走既有无声降级。
+- 坏谱同步失败路径遗留 90 s 渲染超时定时器（持着已销毁的 api）；`waitForRender` 改为可
+  `dispose`。
+- 页面/横向切换后小节宽度不再失同步：`applyPlayerLayout` 检测模式变化后经
+  `postRenderFinished` 重放 `applyBarWidths`。
+- `sanitizeLayout` 的 `fonts` 兜底回退到 `base.fonts`（旧数据不再丢 `barNumber` serif 默认）。
+- `creditAnchor` 删除两个零引用字段（`firstNoteBottom`/`secondBarX`）及死代码链。
+- 长谱准备提速：tile 光栅化从严格串行改 8 个一批并行（几何零变化）；`paintVideoFrame` 的
+  背景/光晕渐变与标题截断按帧缓存（游标相关每帧照算）；`svgToImage` 加 60 s 超时兜底。
