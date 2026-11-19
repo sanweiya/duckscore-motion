@@ -1,0 +1,5 @@
+This is not a Guitar Pro score.
+Deliberately corrupt fixture for the smoke failure-path step: every alphaTab
+importer must reject it ("No compatible importer found"), the app must show
+the load-error toast and restore the drop zone, and a good file must still
+load afterwards on the same page (recovery).

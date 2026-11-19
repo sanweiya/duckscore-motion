@@ -28,10 +28,10 @@
   内联的「Notation by」图），可归档或删除。
 - i18n 有 6 个 key（`type.*`、`footer.attribution`、`toast.exportDone`）本仓库无人使用，
   疑为宿主插件侧消费。
-- 静态服务不支持 `Range` / `ETag`（alphaTab 整取，不影响功能）。
-- 2026-11-14 那份 Windows 矩阵里的长谱（300 小节）、失败路径（垃圾 `.gp5`）、静态服务畸形
-  请求、端口占用退出码，在 Linux 上还没复跑；`npm run smoke` 覆盖的是主链路（见
-  `docs/verification.md`）。
+- 静态服务不支持 `Range` / `ETag`（alphaTab 整取，不影响功能）。畸形请求与端口占用路径
+  已于 2026-11-20 在 Linux 复验（400 / 404 / 退出码 1），见 `docs/verification.md`。
+- 2026-11-14 那份 Windows 矩阵里的长谱（300 小节）在 Linux 上还没复跑；垃圾 `.gp5` 失败
+  路径已并入 `npm run smoke`（17 步之一），不再需要手工验证。
 - `core/video.ts` 的 `paintVideoFrame` 目前没有「导出时运行中」的快速冒烟断言，只验证了
   最终成片能导出；帧级视觉回归仍需人眼或截图对比。
 

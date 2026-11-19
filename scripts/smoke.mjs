@@ -8,6 +8,7 @@
  *
  * What it proves (the acceptance gate in docs/verification.md):
  *   load -> play -> studio (3 framings, dark theme) -> export -> i18n,
+ *   a corrupt file lands in the error state and recovers,
  *   plus "no uncaught error in the browser console".
  *
  * Usage:
@@ -29,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distIndex = path.join(appDir, 'dist', 'index.html');
 const fixture = path.join(appDir, 'scripts', 'fixtures', 'smoke.musicxml');
+const garbageFixture = path.join(appDir, 'scripts', 'fixtures', 'garbage.gp5');
 const geckodriverBin = process.env.GECKODRIVER || 'geckodriver';
 const headless = process.env.SMOKE_HEADLESS !== '0';
 const waitMs = Number(process.env.SMOKE_TIMEOUT ?? 60_000);
@@ -281,6 +283,7 @@ async function main() {
   await step('preflight', async () => {
     check(existsSync(distIndex), 'dist/index.html is missing - run `npm run build` first');
     check(existsSync(fixture), `fixture missing: ${fixture}`);
+    check(existsSync(garbageFixture), `garbage fixture missing: ${garbageFixture}`);
     const version = spawnSync(geckodriverBin, ['--version'], { encoding: 'utf8' });
     check(!version.error, `cannot run "${geckodriverBin}" - install it (see docs/local-env.md)`);
     const first = `${version.stdout}${version.stderr}`.trim().split('\n')[0];
@@ -620,6 +623,60 @@ async function main() {
     });
     check(/拖到这里/.test(state.title), `unexpected empty-state text: ${state.title}`);
     return `<html lang="zh-CN">, "${state.title}"`;
+  });
+
+  await step('bad file recovery', async () => {
+    // The page is fresh (?lang=zh, no score). A corrupt .gp5 must land in the
+    // visible error state - toast + restored drop zone, no stuck spinner -
+    // and a good file must still load on the same page afterwards.
+    const input = await waitFor('the score file input', () => driver.find('input[type=file]'));
+    const logStart = driverLog.length;
+    await driver.setFileInput(input, garbageFixture);
+    const failure = await waitFor('the load-error state', async () => {
+      const value = await driver.exec(`
+        return {
+          error: document.querySelector('.gsp-error')?.textContent ?? '',
+          empty: !!document.querySelector('.gsp-empty'),
+          loading: !!document.querySelector('.gsp-loading'),
+        };
+      `);
+      return value?.error ? value : null;
+    }, 15_000);
+    check(failure.empty, 'the drop zone is not back after the failed load');
+    check(!failure.loading, 'the loading spinner is stuck after the failed load');
+    // alphaTab routes the parse failure through `AlphaTabApi.onError`, which
+    // logs it (Logger.error -> console.error) before the app catches the
+    // throw. That line is expected; anything else in this window is not.
+    await sleep(1_000);
+    const expected = [
+      /Score import failed/i,
+      /An unexpected error occurred/i,
+      /No compatible importer/i,
+      /UnsupportedFormat/i,
+    ];
+    const newLines = driverLog
+      .slice(logStart)
+      .filter((line) => line.startsWith('JavaScript error:') || line.startsWith('console.error:'))
+      .filter((line) => !IGNORED_CONSOLE.some((pattern) => pattern.test(line)));
+    const unexpected = newLines.filter((line) => !expected.some((pattern) => pattern.test(line)));
+    check(unexpected.length === 0, `unexpected console error during the bad load: ${unexpected.slice(0, 2).join(' || ')}`);
+    // Recovery: the same input accepts a good file without a reload.
+    await driver.setFileInput(input, fixture);
+    await waitFor('the recovered score', async () => {
+      const value = await driver.exec(`
+        const api = window.__gsp ? window.__gsp.getApi() : null;
+        return {
+          bars: api?.score?.masterBars?.length ?? 0,
+          svgs: document.querySelectorAll('.gsp-score-scroll svg').length,
+          error: document.querySelector('.gsp-error')?.textContent ?? '',
+        };
+      `);
+      return value?.bars === 3 && value.svgs > 0 && !value.error ? value : null;
+    }, 30_000);
+    // Move the console baseline past the expected parse-failure lines, so the
+    // final strict "no console error" check is not weakened for anything else.
+    consoleBaseline = driverLog.length;
+    return `toast + drop zone restored, score recovered (${newLines.length} expected log line(s))`;
   });
 }
 

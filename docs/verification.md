@@ -4,7 +4,7 @@
 
 1. `npm run typecheck` —— 0 错。
 2. `npm run build` —— 产物完整。
-3. `npm run smoke` —— geckodriver + 本机 Firefox 的端到端回归（下面详述），16/16 通过。
+3. `npm run smoke` —— geckodriver + 本机 Firefox 的端到端回归（下面详述），17/17 通过。
 4. 需要人眼确认的（署名位置、游标手感、取景构图）另外开
    `SMOKE_HEADLESS=0 npm run smoke` 或 `npm start` 手点一遍。
 
@@ -15,19 +15,21 @@
 | 项目 | 结果 |
 |---|---|
 | `typecheck` / `build` / `serve` | 全绿；build 约 0.3 s，`dist/` 22 个文件 / 16 MB |
-| `npm run smoke` | **16/16 通过**，约 17–23 s（连起服务 + 起浏览器 + 导出） |
+| `npm run smoke` | **17/17 通过**，约 16–24 s（连起服务 + 起浏览器 + 导出） |
 | `dist/` 资源 | `index.html` `app.js` `app.css` `app.js.map` `brand/*` `assets/alphaTab.{worker.js,mjs,core.mjs}` `assets/font/Bravura.woff2` `assets/soundfont/sonivox.sf2` 全部 200 |
 | 载入曲谱 | MusicXML 经真实 `<input type=file>` 导入 → alphaTab SVG 渲染（3 小节谱 2 个 svg），`masterBars=3`、`tracks=1` |
 | 播放 | 播放键推进时钟（实测 `timePosition` 427 ms）；`api.play()` 在合成器就绪前返回 false，脚本先探测就绪 |
 | 工作台 | canvas 960×720（4:3）；横向 0.41% 墨迹、页面（单行）0.60%、页面 0.62%；深色主题把页边从 luma 255 变 0 |
 | 导出 | 720p/60fps WebM 实际导出成功，190 KiB，EBML 头 `1a45dfa3`，文件名 `曲名-分辨率-fps-日期.webm` |
+| 失败路径 | 垃圾 `.gp5` → 错误 toast + 空投区恢复、无卡死 spinner；同页再载好谱成功（alphaTab 按预期打 1 条解析错误日志，由该步骤自行校验并推进 console 基线） |
 | i18n | `?lang=zh` / `?lang=en` 都完整，`<html lang>` 跟随语言（`zh-CN` / `en`） |
 | 本地存储 | `layout.v1` / `.studio.v1` / `.export.v1` 三键都写入 |
 | 控制台 | 无 error（捕获方式见 `docs/local-env.md`「浏览器 console 怎么拿」） |
 
-上一轮（2026-11-14，Windows + headless Edge + CDP）的矩阵还包括：300 小节长谱
-（载入 0.71 s，预览 1.09 s）、垃圾 `.gp5` 的失败路径、畸形请求行的静态服务、端口占用退出码。
-这些**在 Linux 上还没复跑**，需要时按老办法手工验证。
+上一轮（2026-11-14，Windows + headless Edge + CDP）矩阵里的静态服务畸形请求（坏 `Host`、
+坏百分号、路径穿越 → 400/404）与端口占用（退出码 1 + 明确报错）已于 2026-11-20 在 Linux
+上复验通过；垃圾 `.gp5` 失败路径已并入 `npm run smoke`（第 11 步）。**300 小节长谱**在
+Linux 上还没复跑，需要时手工验证。
 
 ## 导出编解码（本机实测）
 
@@ -61,7 +63,9 @@
 8. 检查 `gp-score-player.{layout,studio,export}.v1` 三个键。
 9. 打开导出对话框 → 选 720p → 开始导出 → 等结果条出现；再校验临时下载目录里的文件头。
 10. `?lang=en` / `?lang=zh` 各开一次，检查 `<html lang>` 与空状态文案。
-11. 扫 geckodriver 日志里 `JavaScript error:` / `console.error:` 行（过滤浏览器自身噪声）。
+11. 喂坏谱 `scripts/fixtures/garbage.gp5`：断言错误 toast 出现、空投区回来、spinner 不卡死；
+    然后同一页再喂好谱断言恢复（alphaTab 会打 1 条预期解析错误日志，步骤内校验后推进基线）。
+12. 扫 geckodriver 日志里 `JavaScript error:` / `console.error:` 行（过滤浏览器自身噪声）。
 
 `?debug=1` 在 `window.__gsp` 上暴露：
 
