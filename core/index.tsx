@@ -504,8 +504,15 @@ export function Player(props: { t?: Translate }): React.ReactElement {
   // status hid the drop zone and the open button behind an empty white pad.
   const failLoad = useCallback((message: string) => {
     setError(message);
-    setStatus(apiRef.current?.score ? 'ready' : 'empty');
-  }, []);
+    if (apiRef.current?.score) {
+      setStatus('ready');
+      return;
+    }
+    destroyApi();
+    bytesRef.current = null;
+    setFileName('');
+    setStatus('empty');
+  }, [destroyApi]);
 
   const applyBarWidths = useCallback((widths: Record<number, number>) => {
     barWidthsRef.current = widths;
@@ -595,6 +602,7 @@ export function Player(props: { t?: Translate }): React.ReactElement {
 
   const bindApi = useCallback((api: alphaTab.AlphaTabApi, token: number) => {
     let positionAttached = false;
+    let externalListenersAttached = false;
     let renderSettled = false;
     window.clearTimeout(renderGuardRef.current);
     renderGuardRef.current = window.setTimeout(() => {
@@ -715,24 +723,27 @@ export function Player(props: { t?: Translate }): React.ReactElement {
       if (externalRef.current) {
         attachExternalHandler(api);
         scheduleExternalSync();
-        api.player?.midiLoaded.on(() => {
-          if (token !== loadTokenRef.current || !mountedRef.current) return;
-          attachExternalHandler(api);
-          // alphaTab writes the generated sync points after midiLoaded fires;
-          // re-apply on the next task so the external timing is not overwritten.
-          window.setTimeout(() => {
+        if (!externalListenersAttached) {
+          externalListenersAttached = true;
+          api.player?.midiLoaded.on(() => {
             if (token !== loadTokenRef.current || !mountedRef.current) return;
-            applyExternalSync(api);
-          }, 0);
-        });
-        api.player?.readyForPlayback.on(() => {
-          if (token !== loadTokenRef.current || !mountedRef.current) return;
-          attachExternalHandler(api);
-          window.setTimeout(() => {
+            attachExternalHandler(api);
+            // alphaTab writes the generated sync points after midiLoaded fires;
+            // re-apply on the next task so the external timing is not overwritten.
+            window.setTimeout(() => {
+              if (token !== loadTokenRef.current || !mountedRef.current) return;
+              applyExternalSync(api);
+            }, 0);
+          });
+          api.player?.readyForPlayback.on(() => {
             if (token !== loadTokenRef.current || !mountedRef.current) return;
-            applyExternalSync(api);
-          }, 0);
-        });
+            attachExternalHandler(api);
+            window.setTimeout(() => {
+              if (token !== loadTokenRef.current || !mountedRef.current) return;
+              applyExternalSync(api);
+            }, 0);
+          });
+        }
       }
     });
 
@@ -766,10 +777,22 @@ export function Player(props: { t?: Translate }): React.ReactElement {
       if (!renderSettled) {
         renderSettled = true;
         window.clearTimeout(renderGuardRef.current);
-        setStatus(api.score ? 'ready' : 'empty');
+        if (api.score) {
+          setStatus('ready');
+        } else {
+          setStatus('empty');
+          // Defer teardown past alphaTab's synchronous load/error unwind.
+          window.setTimeout(() => {
+            if (token !== loadTokenRef.current || !mountedRef.current) return;
+            if (apiRef.current !== api || api.score) return;
+            destroyApi();
+            bytesRef.current = null;
+            setFileName('');
+          }, 0);
+        }
       }
     });
-  }, [applyBarWidths, applyExternalSync, attachExternalHandler, failLoad, pushMediaPosition, startMediaPump, stopMediaPump, t]);
+  }, [applyBarWidths, applyExternalSync, attachExternalHandler, destroyApi, failLoad, pushMediaPosition, startMediaPump, stopMediaPump, t]);
 
   const buildApi = useCallback((externalMode: boolean) => {
     const token = ++loadTokenRef.current;
@@ -934,6 +957,11 @@ export function Player(props: { t?: Translate }): React.ReactElement {
     applyNotation(api, index, notationRef.current);
     const track = api.score?.tracks.find((candidate) => candidate.index === index);
     if (track) {
+      manualSystemsRef.current = false;
+      barWidthBasesRef.current = null;
+      if (Object.keys(barWidthsRef.current).length > 0) {
+        pendingWidthsReplayRef.current = true;
+      }
       try {
         api.renderTracks([track]);
         setDuration(api.endTime || 0);
@@ -998,6 +1026,8 @@ export function Player(props: { t?: Translate }): React.ReactElement {
       return;
     }
     const token = ++fileTokenRef.current;
+    try { apiRef.current?.pause(); } catch { /* ignore */ }
+    mediaRef.current?.pause();
     stopMediaPump();
     if (renderTimerRef.current) window.clearTimeout(renderTimerRef.current);
     setView('player');
@@ -1027,6 +1057,7 @@ export function Player(props: { t?: Translate }): React.ReactElement {
       // Take focus back from the sidebar/file dialog so Space works immediately.
       hostRef.current?.focus({ preventScroll: true });
     } catch (reason) {
+      if (token !== fileTokenRef.current || !mountedRef.current) return;
       const message = reason instanceof Error ? reason.message : String(reason);
       failLoad(`${t('file.readFailed')} ${message}`);
     }
@@ -1894,7 +1925,9 @@ export function Player(props: { t?: Translate }): React.ReactElement {
                           const media = mediaRef.current;
                           const api = apiRef.current;
                           if (!media || !api) return;
-                          const next = (media.currentTime * 1000 - api.timePosition) / 1000;
+                          const speedFactor = api.playbackSpeed || speedRef.current || 1;
+                          const raw = media.currentTime - (api.timePosition * speedFactor) / 1000;
+                          const next = Math.round(raw * 1000) / 1000;
                           changeOffset(next);
                         }}
                       >

@@ -37,6 +37,13 @@ const MIME_TYPES = new Map(Object.entries({
 function createStaticHandler(rootArg) {
   const root = path.resolve(rootArg);
   return async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, {
+        allow: 'GET, HEAD',
+        'content-type': 'text/plain; charset=utf-8',
+      }).end('Method not allowed');
+      return;
+    }
     let url;
     try {
       // A malformed `Host` header (e.g. `[`) makes this throw. Outside a try it
@@ -84,7 +91,14 @@ function createStaticHandler(rootArg) {
       'cache-control': 'no-cache',
       'x-content-type-options': 'nosniff',
     });
-    createReadStream(target).on('error', () => res.destroy()).pipe(res);
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    const stream = createReadStream(target);
+    stream.on('error', () => res.destroy());
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
   };
 }
 

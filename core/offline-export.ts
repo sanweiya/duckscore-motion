@@ -7,7 +7,6 @@ import {
   Mp4OutputFormat,
   WebMOutputFormat,
   Output,
-  canEncodeVideo,
 } from 'mediabunny';
 import {
   createCursorSmoothingState,
@@ -127,14 +126,33 @@ export function estimateVideoBitrate(width: number, height: number, fps: number,
   return Math.round(baselineVideoBitrate(width, height, fps) * EXPORT_QUALITY_FACTORS[quality]);
 }
 
+async function findVideoEncoderCodec(
+  videoCodec: ExportVideoCodec,
+  width: number,
+  height: number,
+  fps: number,
+  bitrate: number,
+): Promise<string | null> {
+  if (!('VideoEncoder' in window)) return null;
+  for (const encoderCodec of VIDEO_ENCODER_CANDIDATES[videoCodec]) {
+    try {
+      const support = await VideoEncoder.isConfigSupported({
+        codec: encoderCodec,
+        width,
+        height,
+        framerate: fps,
+        bitrate,
+      });
+      if (support.supported === true) return encoderCodec;
+    } catch { /* try the next profile */ }
+  }
+  return null;
+}
+
 /** Capability probe used by the export dialog; true when this browser can encode `codec` at the target geometry. */
 export async function videoCodecSupported(codec: ExportVideoCodec, width: number, height: number, fps: number): Promise<boolean> {
-  if (!('VideoEncoder' in window)) return false;
-  try {
-    return await canEncodeVideo(codec, { width, height, frameRate: fps });
-  } catch {
-    return false;
-  }
+  const bitrate = estimateVideoBitrate(width, height, fps, 'normal');
+  return (await findVideoEncoderCodec(codec, width, height, fps, bitrate)) !== null;
 }
 
 function ticksToMs(ticks: number, tempo: number): number {
@@ -150,12 +168,13 @@ export function buildTickSegments(api: AlphaTabApi, durationMs: number): TickSeg
   const bars: any[] = (api as any).tickCache?.masterBars ?? [];
   const segments: TickSegment[] = [];
   let time = 0;
+  let lastTempo = Number((api as any).score?.tempo) || 120;
   for (const bar of bars) {
     const barStart = Number(bar.start) || 0;
     const barEnd = Number(bar.end) || barStart;
     if (barEnd <= barStart) continue;
     let tick = barStart;
-    let tempo = Number(bar.tempoChanges?.[0]?.tempo) || 120;
+    let tempo = Number(bar.tempoChanges?.[0]?.tempo) || lastTempo;
     for (const change of bar.tempoChanges ?? []) {
       const changeTick = Math.max(barStart, Math.min(barEnd, Number(change.tick)));
       if (changeTick > tick) {
@@ -171,6 +190,7 @@ export function buildTickSegments(api: AlphaTabApi, durationMs: number): TickSeg
       segments.push({ startTime: time, endTime, startTick: tick, endTick: barEnd });
       time = endTime;
     }
+    lastTempo = tempo;
   }
   if (segments.length === 0 && durationMs > 0) {
     const tempo = Number((api as any).score?.tempo) || 120;
@@ -278,7 +298,7 @@ export async function synthesizeScoreAudio(
     trackTranspositionPitches: new Map(),
   });
   const chunks: Float32Array[] = [];
-  let renderedMs = 0;
+  let renderedFrames = 0;
   try {
     for (let guard = 0; guard < 1_000_000; guard += 1) {
       // The synth renders as fast as it can, but a long score still takes a
@@ -288,8 +308,10 @@ export async function synthesizeScoreAudio(
       const chunk = await exporter.render(4000);
       if (!chunk) break;
       chunks.push(chunk.samples);
-      renderedMs = Number(chunk.endTime) || renderedMs;
-      onProgress?.(Math.min(1, renderedMs / expected));
+      renderedFrames += chunk.samples.length / 2;
+      const totalExpected = Number(chunk.endTime) > 0 ? Number(chunk.endTime) : expected;
+      const renderedMs = (renderedFrames / AUDIO_RATE) * 1000;
+      onProgress?.(Math.min(1, renderedMs / totalExpected));
     }
   } finally {
     try { exporter.destroy(); } catch { /* already destroyed */ }
@@ -469,7 +491,7 @@ async function encodeAudio(
       } finally {
         audioData.close();
       }
-      while (encoder.encodeQueueSize > 8) await sleep(1);
+      while (encoder.encodeQueueSize > 8 && encoder.state === 'configured' && !encodeError && !isCancelled()) await sleep(1);
       if (pending.length) await Promise.all(pending.splice(0));
     }
     await encoder.flush();
@@ -486,18 +508,8 @@ async function chooseEncoderCodec(videoCodec: ExportVideoCodec, width: number, h
   if (!('VideoEncoder' in window)) {
     throw new OfflineExportError('WebCodecs VideoEncoder is unavailable', 'export.webcodecsUnavailable');
   }
-  for (const encoderCodec of VIDEO_ENCODER_CANDIDATES[videoCodec]) {
-    try {
-      const support = await VideoEncoder.isConfigSupported({
-        codec: encoderCodec,
-        width,
-        height,
-        framerate: fps,
-        bitrate,
-      });
-      if (support.supported) return encoderCodec;
-    } catch { /* try the next profile */ }
-  }
+  const matched = await findVideoEncoderCodec(videoCodec, width, height, fps, bitrate);
+  if (matched) return matched;
   throw new OfflineExportError(
     `This browser cannot encode ${videoCodec.toUpperCase()} video`,
     'export.codecUnsupported',
@@ -693,7 +705,7 @@ export async function renderOfflineVideo(options: OfflineExportOptions): Promise
       } finally {
         frame.close();
       }
-      while (encoder.encodeQueueSize > 8) await sleep(1);
+      while (encoder.encodeQueueSize > 8 && encoder.state === 'configured' && !encodeError && !options.isCancelled()) await sleep(1);
       if (pending.length) await Promise.all(pending.splice(0));
       if (frameIndex % 6 === 0) {
         options.onProgress(12 + (frameIndex / frameCount) * 82, 'video');

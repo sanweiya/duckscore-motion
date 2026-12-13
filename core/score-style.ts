@@ -99,7 +99,15 @@ export function applyFontOverrides(
   fonts: Partial<Record<FontKey, FontOverride>> | undefined,
 ): void {
   const resources = api?.settings?.display?.resources;
-  if (!resources || !fonts) return;
+  if (!resources) return;
+  const defaults = new alphaTab.RenderingResources();
+  resources.tablatureFont = defaults.tablatureFont;
+  resources.graceFont = defaults.graceFont;
+  resources.elementFonts.clear();
+  for (const [id, font] of defaults.elementFonts) {
+    resources.elementFonts.set(id, font);
+  }
+  if (!fonts) return;
   for (const key of FONT_KEYS) {
     const override = fonts[key];
     if (!override || (!override.family?.trim() && !override.size)) continue;

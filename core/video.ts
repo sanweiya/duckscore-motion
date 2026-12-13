@@ -246,7 +246,7 @@ function injectFont(svg: string, fontCss: string): string {
   return `${svg.slice(0, openEnd + 1)}<style>${fontCss}</style>${svg.slice(openEnd + 1)}`;
 }
 
-function padSvg(svg: string, pad: number): string {
+function prepareTileSvg(svg: string, pad: number, factor: number): string {
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const root = doc.documentElement;
   const width = Number.parseFloat(root.getAttribute('width') ?? '');
@@ -258,22 +258,12 @@ function padSvg(svg: string, pad: number): string {
   const minY = hasViewBox ? viewBox[1] : 0;
   const boxW = hasViewBox ? viewBox[2] : width;
   const boxH = hasViewBox ? viewBox[3] : height;
-  root.setAttribute('viewBox', `${minX - pad} ${minY - pad} ${boxW + pad * 2} ${boxH + pad * 2}`);
-  root.setAttribute('width', String(boxW + pad * 2));
-  root.setAttribute('height', String(boxH + pad * 2));
-  return new XMLSerializer().serializeToString(root);
-}
-
-function scaleSvgResolution(svg: string, factor: number): string {
-  if (!(factor > 1)) return svg;
-  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-  const root = doc.documentElement;
-  const width = Number.parseFloat(root.getAttribute('width') ?? '');
-  const height = Number.parseFloat(root.getAttribute('height') ?? '');
-  if (!(width > 0) || !(height > 0)) return svg;
-  if (!root.getAttribute('viewBox')) root.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  root.setAttribute('width', String(width * factor));
-  root.setAttribute('height', String(height * factor));
+  const paddedW = boxW + pad * 2;
+  const paddedH = boxH + pad * 2;
+  const scale = factor > 1 ? factor : 1;
+  root.setAttribute('viewBox', `${minX - pad} ${minY - pad} ${paddedW} ${paddedH}`);
+  root.setAttribute('width', String(paddedW * scale));
+  root.setAttribute('height', String(paddedH * scale));
   return new XMLSerializer().serializeToString(root);
 }
 
@@ -542,7 +532,7 @@ export async function renderVideoScore(
         // Centered SMuFL glyphs (clef, time signature, rests) extend to the
         // left of their anchor. Give every tile a transparent gutter so those
         // paths are not clipped by the SVG viewport.
-        svg: scaleSvgResolution(padSvg(serialized, TILE_PADDING), options.layoutMode === 'horizontal' ? 2 : 1),
+        svg: prepareTileSvg(serialized, TILE_PADDING, options.layoutMode === 'horizontal' ? 2 : 1),
       });
     }
     const tiles: VideoTile[] = [];
@@ -565,18 +555,24 @@ export async function renderVideoScore(
     // Horizontal layout can place the first partial at a negative x offset
     // (clef/time-signature space). Normalize negative extents so the beginning
     // of the staff is not clipped by the page edge.
-    const minX = Math.min(...tiles.map((tile) => tile.x));
-    const minY = Math.min(...tiles.map((tile) => tile.y));
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    for (const tile of tiles) {
+      if (tile.x < minX) minX = tile.x;
+      if (tile.y < minY) minY = tile.y;
+    }
     const offsetX = minX < 0 ? -minX : 0;
     const offsetY = minY < 0 ? -minY : 0;
-    if (offsetX || offsetY) {
-      for (const tile of tiles) {
+    let width = 0;
+    let height = 0;
+    for (const tile of tiles) {
+      if (offsetX || offsetY) {
         tile.x += offsetX;
         tile.y += offsetY;
       }
+      if (tile.x + tile.w > width) width = tile.x + tile.w;
+      if (tile.y + tile.h > height) height = tile.y + tile.h;
     }
-    const width = Math.max(...tiles.map((tile) => tile.x + tile.w));
-    const height = Math.max(...tiles.map((tile) => tile.y + tile.h));
 
     const beats = new Map<string, VideoBeatBounds>();
     const score = api.score as any;
@@ -669,14 +665,25 @@ export async function renderVideoScore(
     const lineBox = firstBarLine && firstBarLine.h > 0 ? firstBarLine : firstBarBounds;
     const creditAnchor = firstSystemBars.length > 0 && lineBox
       ? (() => {
-          const right = Math.max(...firstSystemBars.map((bar: any) => bar.realBounds.x + bar.realBounds.w));
-          const noteXs = [...beats.values()].map((bounds) => bounds.x);
+          let right = Number.NEGATIVE_INFINITY;
+          for (const bar of firstSystemBars) {
+            const barRight = bar.realBounds.x + bar.realBounds.w;
+            if (barRight > right) right = barRight;
+          }
+          let hasNoteX = false;
+          let minNoteX = Number.POSITIVE_INFINITY;
+          for (const bounds of beats.values()) {
+            if (bounds.x < minNoteX) {
+              minNoteX = bounds.x;
+              hasNoteX = true;
+            }
+          }
           const firstTile = tiles.reduce((left, tile) => (tile.x < left.x ? tile : left), tiles[0]);
           return {
             top: lineBox.y + offsetY,
             bottom: lineBox.y + lineBox.h + offsetY,
             lineRight: right + offsetX,
-            firstNoteX: (noteXs.length ? Math.min(...noteXs) : firstBarBounds.x) + offsetX,
+            firstNoteX: (hasNoteX ? minNoteX : firstBarBounds.x) + offsetX,
             firstTileRight: firstTile.x + firstTile.w - TILE_PADDING,
           };
         })()

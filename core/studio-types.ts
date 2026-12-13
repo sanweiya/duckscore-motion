@@ -187,6 +187,11 @@ export const DEFAULT_STUDIO: StudioSettings = {
   credit: DEFAULT_CREDIT,
 };
 
+/** Fresh copy of the first-run studio settings (nested credit map must not be shared). */
+export function defaultStudio(): StudioSettings {
+  return { ...DEFAULT_STUDIO, credit: defaultCreditAdjusts() };
+}
+
 export const DEFAULT_EXPORT: ExportSettings = {
   resolution: '1080',
   customWidth: 1440,

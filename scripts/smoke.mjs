@@ -435,6 +435,41 @@ async function main() {
     return `${info.bars} bars / ${info.tracks} track / ${svgs} svg`;
   });
 
+  await step('font override reset', async () => {
+    await driver.exec(`
+      const buttons = document.querySelectorAll('.gsp-player-right .gsp-player-btn');
+      const settings = buttons[buttons.length - 2];
+      if (!settings) return false;
+      settings.click();
+      return true;
+    `);
+    await waitFor('the font size input', () => driver.exec(`return !!document.getElementById('gsp-font-size');`), 10_000);
+    await driver.exec(`
+      const input = document.getElementById('gsp-font-size');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '48');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    `);
+    const overridden = await waitFor('font size override 48', () => driver.exec(`
+      const api = window.__gsp.getApi();
+      const size = api?.settings?.display?.resources?.elementFonts?.get(0)?.size;
+      return size === 48 ? size : null;
+    `), 10_000);
+    await driver.exec(`
+      const clearBtn = document.getElementById('gsp-font-size')?.parentElement?.querySelector('button');
+      if (clearBtn) clearBtn.click();
+      return !!clearBtn;
+    `);
+    const restored = await waitFor('font size restored to default 32', () => driver.exec(`
+      const api = window.__gsp.getApi();
+      const size = api?.settings?.display?.resources?.elementFonts?.get(0)?.size;
+      return size === 32 ? size : null;
+    `), 10_000);
+    await driver.exec(`document.querySelector('.gsp-side-close')?.click(); return true;`);
+    return `title font ${overridden}px -> ${restored}px`;
+  });
+
   await step('playback', async () => {
     // The transport stays disabled until `postRenderFinished` (which lands after
     // the SVG), so clicking too early is a silent no-op.
@@ -495,7 +530,23 @@ async function main() {
     check(frame.width === 960 && frame.height === 720, `expected a 960x720 preview, got ${frame.width}x${frame.height}`);
     const ratio = (frame.ink / frame.total) * 100;
     check(ratio > 0.2 && ratio < 60, `implausible ink coverage: ${ratio.toFixed(2)}%`);
-    return `${frame.width}x${frame.height}, ${ratio.toFixed(2)}% ink`;
+    const muteOk = await driver.exec(`
+      const btn = document.querySelector('.gsp-vs-mute');
+      if (!btn || btn.disabled) return false;
+      btn.click();
+      return true;
+    `);
+    check(muteOk, 'MIDI preview mute button is missing or disabled');
+    await waitFor('MIDI mute to set masterVolume = 0', () => driver.exec(`
+      const api = window.__gsp.getApi();
+      return api && api.masterVolume === 0 ? true : null;
+    `), 10_000);
+    await driver.exec(`document.querySelector('.gsp-vs-mute')?.click(); return true;`);
+    await waitFor('MIDI unmute to restore masterVolume = 1', () => driver.exec(`
+      const api = window.__gsp.getApi();
+      return api && api.masterVolume === 1 ? true : null;
+    `), 10_000);
+    return `${frame.width}x${frame.height}, ${ratio.toFixed(2)}% ink, mute toggle ok`;
   });
 
   await step('three framings', async () => {
@@ -675,6 +726,12 @@ async function main() {
     }, 15_000);
     check(failure.empty, 'the drop zone is not back after the failed load');
     check(!failure.loading, 'the loading spinner is stuck after the failed load');
+    const cleaned = await waitFor('failed api and file name cleanup', () => driver.exec(`
+      const api = window.__gsp ? window.__gsp.getApi() : null;
+      const song = document.querySelector('.gsp-song strong')?.textContent ?? '';
+      return api === null && !song.includes('garbage.gp5') ? song : null;
+    `), 10_000);
+    check(!cleaned.includes('garbage.gp5'), `stale file name kept after failure: ${cleaned}`);
     // alphaTab routes the parse failure through `AlphaTabApi.onError`, which
     // logs it (Logger.error -> console.error) before the app catches the
     // throw. That line is expected; anything else in this window is not.
@@ -792,7 +849,41 @@ async function main() {
     await sleep(300);
     const seek = await driver.exec(readClocks);
     check(Math.abs(seek.media - 1.0) <= 0.15, `seek to 2000 user ms landed at media ${seek.media.toFixed(2)} s (expected 1.0 at 0.5x)`);
-    return `0.5x: position tracks wall clock, seek 2000 ms -> media 1.0 s`;
+
+    // Calibrate at 0.5x speed: offset 1.5s + 2000 user ms * 0.5x = 2.5s media;
+    // Calibrate must recover ~1.5s rather than dropping to 0.5s.
+    await driver.exec(`
+      const audioBtn = document.querySelectorAll('.gsp-player-right .gsp-player-btn')[0];
+      if (!audioBtn) return false;
+      audioBtn.click();
+      return true;
+    `);
+    await waitFor('the audio offset input', () => driver.exec(`return !!document.getElementById('gsp-offset');`), 10_000);
+    await driver.exec(`
+      const input = document.getElementById('gsp-offset');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '1.5');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    `);
+    await sleep(150);
+    await driver.exec(`window.__gsp.getApi().timePosition = 2000; return true;`);
+    const beforeCalibrate = await waitFor('media seek to 2.5s with 1.5s offset', async () => {
+      const state = await driver.exec(readClocks);
+      return state && Math.abs(state.media - 2.5) <= 0.15 ? state : null;
+    }, 10_000);
+    await driver.exec(`
+      const btn = document.getElementById('gsp-offset')?.parentElement?.querySelector('button');
+      if (btn) btn.click();
+      return !!btn;
+    `);
+    await sleep(200);
+    const calibratedOffset = await driver.exec(`return Number(document.getElementById('gsp-offset')?.value ?? NaN);`);
+    check(
+      Math.abs(calibratedOffset - 1.5) <= 0.15,
+      `calibrated offset at 0.5x was ${calibratedOffset}s (media=${beforeCalibrate.media.toFixed(2)}s, expected ~1.5s)`,
+    );
+    return `0.5x: position tracks wall clock, seek 2000 ms -> media 1.0 s, calibrate ${calibratedOffset.toFixed(2)}s`;
   });
 }
 

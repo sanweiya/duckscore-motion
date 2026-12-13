@@ -318,6 +318,18 @@ export function VideoStudio(props: VideoStudioProps): any {
   const [lastExport, setLastExport] = useState<{ name: string; url: string; size: number } | null>(null);
   const lastExportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const dismissLastExport = useCallback(() => {
+    if (lastExportTimerRef.current) {
+      clearTimeout(lastExportTimerRef.current);
+      lastExportTimerRef.current = null;
+    }
+    if (lastExportUrlRef.current) {
+      URL.revokeObjectURL(lastExportUrlRef.current);
+      lastExportUrlRef.current = null;
+    }
+    setLastExport(null);
+  }, []);
+
   const previewSize = useMemo(() => previewFrameSize(props.studio.aspect), [props.studio.aspect]);
   // HiDPI: render the preview backing store with device pixels so the notation
   // and the playhead halo resolve at screen resolution instead of being
@@ -350,6 +362,7 @@ export function VideoStudio(props: VideoStudioProps): any {
     () => props.meta?.tracks.find((entry) => entry.index === props.trackIndex)?.name || '',
     [props.meta, props.trackIndex],
   );
+  const trackIndexSet = useMemo(() => new Set([props.trackIndex]), [props.trackIndex]);
   const title = props.meta?.title || props.fileName || t('header.empty');
   // Length according to the score's own tempo map. It is available as soon as
   // alphaTab built the tick lookup, i.e. without ever starting the player, which
@@ -589,7 +602,7 @@ export function VideoStudio(props: VideoStudioProps): any {
     });
     const scoreTime = audioTimeline.mapAudioToScore ? audioTimeline.mapAudioToScore(atMs) : atMs;
     const tick = tickAtTime(segments, Math.min(scoreDuration || atMs, scoreTime));
-    const cursor = props.api ? cursorFor(props.api, score.beats, new Set([props.trackIndex]), tick) : null;
+    const cursor = props.api ? cursorFor(props.api, score.beats, trackIndexSet, tick) : null;
     const now = performance.now();
     const dt = lastCameraWallRef.current > 0
       ? clamp((now - lastCameraWallRef.current) / 1000, 1 / 240, 0.2)
@@ -613,7 +626,7 @@ export function VideoStudio(props: VideoStudioProps): any {
         const ahead = cursorFor(
           props.api,
           score.beats,
-          new Set([props.trackIndex]),
+          trackIndexSet,
           tickAtTime(segments, Math.min(scoreDuration || atMs, scoreTime + lookaheadMs)),
         );
         if (ahead && Math.abs(ahead.bounds.systemTop - cursor.bounds.systemTop) < 1) sample = ahead;
@@ -692,11 +705,10 @@ export function VideoStudio(props: VideoStudioProps): any {
     previewScore,
     props.studio,
     props.api,
-    props.trackIndex,
+    trackIndexSet,
     audioTimeline,
     segments,
     scoreDuration,
-    duration,
     trackLabel,
     props.layout.mode,
     props.layout.scale,
@@ -996,8 +1008,10 @@ export function VideoStudio(props: VideoStudioProps): any {
   const openExport = () => {
     if (!previewScore || scoreLoading || scoreError || exporting) return;
     playingRef.current = false;
+    pendingPlayRef.current = false;
     setPlaying(false);
     audioRef.current?.pause();
+    try { props.api?.pause(); } catch { /* ignore */ }
     setExportError('');
     setExportOpen(true);
   };
@@ -1105,16 +1119,7 @@ export function VideoStudio(props: VideoStudioProps): any {
       // second toast here. The pill also auto-hides after a while.
       if (withAudio && !result.hasAudio) props.onNotify('info', t('export.audioFailed'));
       if (lastExportTimerRef.current) clearTimeout(lastExportTimerRef.current);
-      lastExportTimerRef.current = setTimeout(() => {
-        setLastExport(null);
-        // The pill was the only holder of this URL: revoking it when the pill
-        // disappears keeps a whole encoded video out of memory until the next
-        // export or until the studio closes.
-        if (lastExportUrlRef.current) {
-          URL.revokeObjectURL(lastExportUrlRef.current);
-          lastExportUrlRef.current = null;
-        }
-      }, 12_000);
+      lastExportTimerRef.current = setTimeout(dismissLastExport, 12_000);
     } catch (reason) {
       if (runtime.cancelled) {
         props.onNotify('info', t('export.cancelled'));
@@ -1248,12 +1253,12 @@ export function VideoStudio(props: VideoStudioProps): any {
               disabled={!previewScore || duration <= 0 || exporting}
               aria-label={t('studio.preview')}
             />
-            {previewAudio && (
+            {(previewAudio || midiPlayback) && (
               <button
                 type="button"
                 className={`gsp-vs-mute ${muted ? 'is-muted' : ''}`}
                 onClick={() => setMuted((value) => !value)}
-                disabled={audioFailed}
+                disabled={!!previewAudio && audioFailed}
                 title={muted ? t('studio.unmute') : t('studio.mute')}
                 aria-label={muted ? t('studio.unmute') : t('studio.mute')}
                 aria-pressed={muted}
@@ -1270,7 +1275,7 @@ export function VideoStudio(props: VideoStudioProps): any {
               <button
                 type="button"
                 className="gsp-vs-result-close"
-                onClick={() => setLastExport(null)}
+                onClick={dismissLastExport}
                 title={t('common.close')}
                 aria-label={t('common.close')}
               >
@@ -1905,11 +1910,16 @@ export function VideoStudio(props: VideoStudioProps): any {
                     key={container}
                     type="button"
                     className={exportSettings.container === container ? 'is-on' : ''}
-                    onClick={() => setExportSettings((current) => (
-                      VIDEO_CODECS_BY_CONTAINER[container].includes(current.videoCodec)
-                        ? { ...current, container }
-                        : { ...current, container, videoCodec: DEFAULT_VIDEO_CODEC[container] }
-                    ))}
+                    onClick={() => setExportSettings((current) => {
+                      const valid = VIDEO_CODECS_BY_CONTAINER[container];
+                      if (valid.includes(current.videoCodec) && codecSupport[current.videoCodec] !== false) {
+                        return { ...current, container };
+                      }
+                      const fallback = valid.find((codec) => codecSupport[codec] === true)
+                        ?? valid.find((codec) => codecSupport[codec] !== false)
+                        ?? DEFAULT_VIDEO_CODEC[container];
+                      return { ...current, container, videoCodec: fallback };
+                    })}
                   >
                     {container === 'webm' ? 'WebM' : 'MP4'}
                   </button>
@@ -1977,6 +1987,7 @@ export function VideoStudio(props: VideoStudioProps): any {
                 onClick={() => { void startExport(); }}
                 disabled={
                   !props.exportCodecSupported
+                  || codecSupport[exportSettings.videoCodec] === false
                   || scoreLoading
                   || !!scoreError
                   || !previewScore

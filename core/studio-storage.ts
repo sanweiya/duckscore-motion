@@ -7,6 +7,7 @@ import {
   defaultCreditAdjusts,
   defaultLayout,
   defaultPlayerLayout,
+  defaultStudio,
   even,
   frameSizeForAspect,
   type AspectRatio,
@@ -157,7 +158,7 @@ function sanitizeCredit(value: unknown): CreditAdjusts {
 }
 
 function sanitizeStudio(value: unknown): StudioSettings {
-  if (!isRecord(value)) return { ...DEFAULT_STUDIO };
+  if (!isRecord(value)) return defaultStudio();
   return {
     aspect: aspectRatio(value.aspect),
     showHeader: booleanOr(value.showHeader, DEFAULT_STUDIO.showHeader),
@@ -224,7 +225,7 @@ export function loadStudioState(): StoredStudioState {
   if (!isRecord(stored)) {
     // First run in this browser: start from the shipped appearance defaults.
     return {
-      studio: { ...DEFAULT_STUDIO },
+      studio: defaultStudio(),
       layout: defaultLayout(),
     };
   }
