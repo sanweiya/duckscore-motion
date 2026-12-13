@@ -263,6 +263,7 @@ export function Player(props: { t?: Translate }): React.ReactElement {
   const [loop, setLoop] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
+  const [settingsTab, setSettingsTab] = useState<'playback' | 'layout' | 'style'>('playback');
   // Brand mark for the empty state. It is a static file next to the assets
   // (`brand/logo.svg`), so it resolves under any deploy sub-path; hosts that do
   // not ship it simply keep the built-in note icon via `onError`.
@@ -1480,330 +1481,388 @@ export function Player(props: { t?: Translate }): React.ReactElement {
                 <CloseIcon />
               </button>
             </div>
-            <div className="gsp-side-body">
-              <section className="gsp-group">
-                <h4>{t('layout.title')}</h4>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-mode">{t('layout.mode')}</label>
-                  <select
-                    id="gsp-mode"
-                    className="gsp-select"
-                    value={playerLayout.mode}
-                    onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, mode: event.target.value as LayoutMode })}
-                  >
-                    {/* Single-line framing is a video-workbench framing, so the
-                        player only offers the two layouts it can actually show. */}
-                    {(['page', 'horizontal'] as LayoutMode[]).map((mode) => (
-                      <option key={mode} value={mode}>{t(`layout.${mode}`)}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-scale">{t('layout.scale')}</label>
-                  <div className="gsp-inline">
-                    <input
-                      id="gsp-scale"
-                      type="range"
-                      min={25}
-                      max={400}
-                      step={5}
-                      value={Math.round(playerLayout.scale * 100)}
-                      onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, scale: Number(event.target.value) / 100 })}
-                    />
-                    <span className="gsp-value">{Math.round(playerLayout.scale * 100)}%</span>
+            <div className="gsp-tabs" role="tablist" aria-label={t('settings.title')}>
+              {(['playback', 'layout', 'style'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  data-gsp-tab={tab}
+                  aria-selected={settingsTab === tab}
+                  className={`gsp-tab ${settingsTab === tab ? 'is-active' : ''}`}
+                  onClick={() => setSettingsTab(tab)}
+                >
+                  {t(`tab.${tab}`)}
+                </button>
+              ))}
+            </div>
+            <div className="gsp-side-body" role="tabpanel">
+              {settingsTab === 'playback' && (
+                <section className="gsp-group">
+                  <h4>{t('player.title')}</h4>
+                  <div className="gsp-field">
+                    <label htmlFor="gsp-speed">{t('speed')}</label>
+                    <select
+                      id="gsp-speed"
+                      className="gsp-select"
+                      value={speed}
+                      onChange={(event) => changeSpeed(Number(event.target.value))}
+                    >
+                      <option value={0.5}>0.5×</option>
+                      <option value={0.75}>0.75×</option>
+                      <option value={1}>1.0×</option>
+                      <option value={1.25}>1.25×</option>
+                      <option value={1.5}>1.5×</option>
+                    </select>
                   </div>
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-stretch">{t('layout.stretch')}</label>
-                  <div className="gsp-inline">
-                    <input
-                      id="gsp-stretch"
-                      type="range"
-                      min={20}
-                      max={200}
-                      step={5}
-                      value={Math.round(playerLayout.stretch * 100)}
-                      onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, stretch: Number(event.target.value) / 100 })}
-                    />
-                    <span className="gsp-value">{Math.round(playerLayout.stretch * 100)}%</span>
+                  <div className="gsp-field">
+                    <label htmlFor="gsp-volume">{t('volume')}</label>
+                    <div className="gsp-inline">
+                      <input
+                        id="gsp-volume"
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={Math.round(volume * 100)}
+                        onChange={(event) => changeVolume(Number(event.target.value) / 100)}
+                      />
+                      <span className="gsp-value">{Math.round(volume * 100)}%</span>
+                    </div>
                   </div>
-                </div>
-                <p className="gsp-hint">{t('layout.stretchHint')}</p>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-bars">{t('layout.barsPerRow')}</label>
-                  <select
-                    id="gsp-bars"
-                    className="gsp-select"
-                    value={playerLayout.barsPerRow}
-                    onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, barsPerRow: Number(event.target.value) })}
-                    disabled={playerLayout.mode === 'horizontal'}
-                  >
-                    <option value={-1}>{t('layout.auto')}</option>
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((count) => (
-                      <option key={count} value={count}>{count}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-voice2" title={t('layout.voice2Hint')}>{t('layout.voice2')}</label>
-                  <div className="gsp-inline">
-                    <input
-                      id="gsp-voice2"
-                      type="range"
-                      min={20}
-                      max={100}
-                      step={5}
-                      value={playerLayout.voice2}
-                      onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, voice2: Number(event.target.value) })}
-                    />
-                    <span className="gsp-value">{playerLayout.voice2}%</span>
-                  </div>
-                </div>
-                <div className="gsp-field">
-                  <label>{t('layout.notation')}</label>
-                  <div className="gsp-inline">
-                    <label className="gsp-check">
-                      <input type="checkbox" checked={notation.standard} onChange={(event) => changeNotation({ standard: event.target.checked })} />
-                      {t('layout.standard')}
-                    </label>
-                    <label className="gsp-check">
-                      <input type="checkbox" checked={notation.tab} onChange={(event) => changeNotation({ tab: event.target.checked })} />
-                      {t('layout.tab')}
-                    </label>
-                  </div>
-                </div>
-              </section>
-
-              <section className="gsp-group">
-                <h4>{t('layout.barWidths')}</h4>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-bar-target">{t('layout.bar')}</label>
-                  <select
-                    id="gsp-bar-target"
-                    className="gsp-select"
-                    value={barWidthTarget}
-                    onChange={(event) => setBarWidthTarget(Number(event.target.value))}
-                    disabled={!meta?.bars}
-                  >
-                    {(meta?.barLabels ?? []).map((bar, index) => (
-                      <option key={index + 1} value={index + 1}>
-                        {bar.pickup ? t('layout.pickupBar') : (bar.label || t('layout.barNumberFallback').replace('{n}', String(index + 1)))}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-bar-width">{t('layout.barWidth')}</label>
-                  <div className="gsp-inline">
-                    <input
-                      id="gsp-bar-width"
-                      type="range"
-                      min={50}
-                      max={200}
-                      step={5}
-                      value={barWidths[barWidthTarget] ?? 100}
-                      onChange={(event) => {
-                        const value = Number(event.target.value);
-                        const next = { ...barWidthsRef.current };
-                        if (value === 100) delete next[barWidthTarget];
-                        else next[barWidthTarget] = value;
-                        applyBarWidths(next);
-                      }}
-                      disabled={!meta?.bars}
-                    />
-                    <span className="gsp-value">{barWidths[barWidthTarget] ?? 100}%</span>
-                  </div>
-                </div>
-                <div className="gsp-inline" style={{ flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="gsp-btn is-small is-ghost"
-                    disabled={!barWidths[barWidthTarget]}
-                    onClick={() => {
-                      const next = { ...barWidthsRef.current };
-                      delete next[barWidthTarget];
-                      applyBarWidths(next);
-                    }}
-                  >
-                    {t('layout.barWidthReset')}
-                  </button>
-                  <button
-                    type="button"
-                    className="gsp-btn is-small is-ghost"
-                    disabled={!Object.keys(barWidths).length}
-                    onClick={() => applyBarWidths({})}
-                  >
-                    {t('layout.barWidthResetAll')}
-                  </button>
-                </div>
-                <p className="gsp-hint">{t('layout.barWidthHint')}</p>
-              </section>
-
-              <section className="gsp-group">
-                <h4>{t('layout.colors')}</h4>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-color-main">{t('layout.colorMain')}</label>
-                  <input id="gsp-color-main" className="gsp-color" type="color" value={playerLayout.colors.main} onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, colors: { ...playerLayoutRef.current.colors, main: event.target.value } })} />
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-color-staff">{t('layout.colorStaff')}</label>
-                  <input id="gsp-color-staff" className="gsp-color" type="color" value={playerLayout.colors.staff} onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, colors: { ...playerLayoutRef.current.colors, staff: event.target.value } })} />
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-color-bar">{t('layout.colorBar')}</label>
-                  <input id="gsp-color-bar" className="gsp-color" type="color" value={playerLayout.colors.bar} onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, colors: { ...playerLayoutRef.current.colors, bar: event.target.value } })} />
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-color-number">{t('layout.colorBarNumber')}</label>
-                  <input id="gsp-color-number" className="gsp-color" type="color" value={playerLayout.colors.barNumber} onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, colors: { ...playerLayoutRef.current.colors, barNumber: event.target.value } })} />
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-color-info">{t('layout.colorInfo')}</label>
-                  <input id="gsp-color-info" className="gsp-color" type="color" value={playerLayout.colors.info} onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, colors: { ...playerLayoutRef.current.colors, info: event.target.value } })} />
-                </div>
-              </section>
-
-              <section className="gsp-group">
-                <h4>{t('layout.fonts')}</h4>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-font-element">{t('layout.fontElement')}</label>
-                  <select
-                    id="gsp-font-element"
-                    className="gsp-select"
-                    value={fontKey}
-                    onChange={(event) => setFontKey(event.target.value as FontKey)}
-                  >
-                    {FONT_KEYS.map((key) => (
-                      <option key={key} value={key}>{t(`layout.font.${key}`)}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-font-family">{t('layout.fontFamily')}</label>
-                  <input
-                    id="gsp-font-family"
-                    className="gsp-input"
-                    type="text"
-                    value={selectedFont.family ?? ''}
-                    placeholder={t('layout.fontDefault')}
-                    onChange={(event) => applyFont({ family: event.target.value })}
-                  />
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-font-size">{t('layout.fontSize')}</label>
-                  <div className="gsp-inline">
-                    <input
-                      id="gsp-font-size"
-                      className="gsp-input"
-                      type="number"
-                      min={6}
-                      max={72}
-                      step={1}
-                      value={selectedFont.size ?? ''}
-                      placeholder={t('layout.fontDefault')}
-                      onChange={(event) => {
-                        const size = Number(event.target.value);
-                        applyFont({ size: Number.isFinite(size) && size > 0 ? size : undefined });
-                      }}
-                    />
+                  <div className="gsp-pill-row">
                     <button
                       type="button"
-                      className="gsp-btn is-small is-ghost"
-                      onClick={() => {
-                        const fonts = { ...playerLayoutRef.current.fonts };
-                        delete fonts[fontKey];
-                        applyPlayerLayout({ ...playerLayoutRef.current, fonts });
-                      }}
+                      className={`gsp-pill ${metronome ? 'is-on' : ''}`}
+                      onClick={() => changeMetronome(!metronome)}
+                      aria-pressed={metronome}
+                      disabled={externalActive}
                     >
-                      {t('layout.fontClear')}
+                      <MetronomeIcon /> {t('metronome')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`gsp-pill ${countIn ? 'is-on' : ''}`}
+                      onClick={() => changeCountIn(!countIn)}
+                      aria-pressed={countIn}
+                      disabled={externalActive}
+                    >
+                      {t('countIn')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`gsp-pill ${loop ? 'is-on' : ''}`}
+                      onClick={() => changeLoop(!loop)}
+                      aria-pressed={loop}
+                    >
+                      <LoopIcon /> {t('loop')}
                     </button>
                   </div>
-                </div>
-                <p className="gsp-hint">{t('layout.fontHint')}</p>
-              </section>
-
-              <section className="gsp-group">
-                <h4>{t('player.title')}</h4>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-speed">{t('speed')}</label>
-                  <select
-                    id="gsp-speed"
-                    className="gsp-select"
-                    value={speed}
-                    onChange={(event) => changeSpeed(Number(event.target.value))}
-                  >
-                    <option value={0.5}>0.5×</option>
-                    <option value={0.75}>0.75×</option>
-                    <option value={1}>1.0×</option>
-                    <option value={1.25}>1.25×</option>
-                    <option value={1.5}>1.5×</option>
-                  </select>
-                </div>
-                <div className="gsp-field">
-                  <label htmlFor="gsp-volume">{t('volume')}</label>
-                  <div className="gsp-inline">
-                    <input
-                      id="gsp-volume"
-                      type="range"
-                      min={0}
-                      max={100}
-                      step={1}
-                      value={Math.round(volume * 100)}
-                      onChange={(event) => changeVolume(Number(event.target.value) / 100)}
-                    />
-                    <span className="gsp-value">{Math.round(volume * 100)}%</span>
+                  <div className="gsp-vs-source" style={{ marginTop: 10 }}>
+                    <span className="gsp-chip is-accent">{playerModeLabel}</span>
                   </div>
-                </div>
-                <div className="gsp-pill-row">
-                  <button
-                    type="button"
-                    className={`gsp-pill ${metronome ? 'is-on' : ''}`}
-                    onClick={() => changeMetronome(!metronome)}
-                    aria-pressed={metronome}
-                    disabled={externalActive}
-                  >
-                    <MetronomeIcon /> {t('metronome')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`gsp-pill ${countIn ? 'is-on' : ''}`}
-                    onClick={() => changeCountIn(!countIn)}
-                    aria-pressed={countIn}
-                    disabled={externalActive}
-                  >
-                    {t('countIn')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`gsp-pill ${loop ? 'is-on' : ''}`}
-                    onClick={() => changeLoop(!loop)}
-                    aria-pressed={loop}
-                  >
-                    <LoopIcon /> {t('loop')}
-                  </button>
-                </div>
-              </section>
+                  <p className="gsp-hint">{t('studio.playerHint')}</p>
+                </section>
+              )}
 
-              <section className="gsp-group">
-                <h4>{t('tools')}</h4>
-                <div className="gsp-inline" style={{ flexWrap: 'wrap' }}>
-                  <button type="button" className="gsp-btn is-small" onClick={() => setPanel('audio')}>
-                    <AudioIcon /> {t('audio')}
-                  </button>
-                  <button type="button" className="gsp-btn is-small is-ghost" onClick={() => applyPlayerLayout(defaultPlayerLayout())}>
-                    {t('layout.reset')}
-                  </button>
-                </div>
-                <p className="gsp-hint">{t('studio.playerHint')}</p>
-                <button
-                  type="button"
-                  className="gsp-btn is-primary gsp-cta-wide"
-                  onClick={openStudio}
-                  disabled={!hasScore || status !== 'ready'}
-                >
-                  <VideoIcon /> {t('studio.open')}
-                </button>
-              </section>
+              {settingsTab === 'layout' && (
+                <>
+                  <section className="gsp-group">
+                    <div className="gsp-vs-group-head">
+                      <h4>{t('layout.title')}</h4>
+                      <button
+                        type="button"
+                        className="gsp-btn is-small is-ghost"
+                        onClick={() => {
+                          const defaults = defaultPlayerLayout();
+                          applyPlayerLayout({
+                            ...playerLayoutRef.current,
+                            mode: defaults.mode,
+                            scale: defaults.scale,
+                            stretch: defaults.stretch,
+                            barsPerRow: defaults.barsPerRow,
+                            voice2: defaults.voice2,
+                          });
+                        }}
+                      >
+                        {t('layout.reset')}
+                      </button>
+                    </div>
+                    <div className="gsp-field">
+                      <label htmlFor="gsp-mode">{t('layout.mode')}</label>
+                      <select
+                        id="gsp-mode"
+                        className="gsp-select"
+                        value={playerLayout.mode}
+                        onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, mode: event.target.value as LayoutMode })}
+                      >
+                        {/* Single-line framing is a video-workbench framing, so the
+                            player only offers the two layouts it can actually show. */}
+                        {(['page', 'horizontal'] as LayoutMode[]).map((mode) => (
+                          <option key={mode} value={mode}>{t(`layout.${mode}`)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="gsp-field">
+                      <label htmlFor="gsp-scale">{t('layout.scale')}</label>
+                      <div className="gsp-inline">
+                        <input
+                          id="gsp-scale"
+                          type="range"
+                          min={25}
+                          max={400}
+                          step={5}
+                          value={Math.round(playerLayout.scale * 100)}
+                          onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, scale: Number(event.target.value) / 100 })}
+                        />
+                        <span className="gsp-value">{Math.round(playerLayout.scale * 100)}%</span>
+                      </div>
+                    </div>
+                    <div className="gsp-field">
+                      <label htmlFor="gsp-stretch">
+                        {t('layout.stretch')}
+                        <span className="gsp-help" title={t('layout.stretchHint')} aria-label={t('layout.stretchHint')} tabIndex={0}>!</span>
+                      </label>
+                      <div className="gsp-inline">
+                        <input
+                          id="gsp-stretch"
+                          type="range"
+                          min={20}
+                          max={200}
+                          step={5}
+                          value={Math.round(playerLayout.stretch * 100)}
+                          onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, stretch: Number(event.target.value) / 100 })}
+                        />
+                        <span className="gsp-value">{Math.round(playerLayout.stretch * 100)}%</span>
+                      </div>
+                    </div>
+                    <div className="gsp-field">
+                      <label htmlFor="gsp-bars">{t('layout.barsPerRow')}</label>
+                      <select
+                        id="gsp-bars"
+                        className="gsp-select"
+                        value={playerLayout.barsPerRow}
+                        onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, barsPerRow: Number(event.target.value) })}
+                        disabled={playerLayout.mode === 'horizontal'}
+                      >
+                        <option value={-1}>{t('layout.auto')}</option>
+                        {[1, 2, 3, 4, 5, 6, 7, 8].map((count) => (
+                          <option key={count} value={count}>{count}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="gsp-field">
+                      <label>{t('layout.notation')}</label>
+                      <div className="gsp-inline">
+                        <label className="gsp-check">
+                          <input type="checkbox" checked={notation.standard} onChange={(event) => changeNotation({ standard: event.target.checked })} />
+                          {t('layout.standard')}
+                        </label>
+                        <label className="gsp-check">
+                          <input type="checkbox" checked={notation.tab} onChange={(event) => changeNotation({ tab: event.target.checked })} />
+                          {t('layout.tab')}
+                        </label>
+                      </div>
+                    </div>
+                    <div className="gsp-field">
+                      <label htmlFor="gsp-voice2">
+                        {t('layout.voice2')}
+                        <span className="gsp-help" title={t('layout.voice2Hint')} aria-label={t('layout.voice2Hint')} tabIndex={0}>!</span>
+                      </label>
+                      <div className="gsp-inline">
+                        <input
+                          id="gsp-voice2"
+                          type="range"
+                          min={20}
+                          max={100}
+                          step={5}
+                          value={playerLayout.voice2}
+                          onChange={(event) => applyPlayerLayout({ ...playerLayoutRef.current, voice2: Number(event.target.value) })}
+                        />
+                        <span className="gsp-value">{playerLayout.voice2}%</span>
+                      </div>
+                    </div>
+                  </section>
+
+                  <details className="gsp-collapse">
+                    <summary>
+                      <span>{t('layout.barWidths')}</span>
+                      {Object.keys(barWidths).length > 0 && (
+                        <span className="gsp-collapse-badge">{Object.keys(barWidths).length}</span>
+                      )}
+                      <span className="gsp-collapse-caret" aria-hidden="true" />
+                    </summary>
+                    <div className="gsp-collapse-body">
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-bar-target">{t('layout.bar')}</label>
+                        <select
+                          id="gsp-bar-target"
+                          className="gsp-select"
+                          value={barWidthTarget}
+                          onChange={(event) => setBarWidthTarget(Number(event.target.value))}
+                          disabled={!meta?.bars}
+                        >
+                          {(meta?.barLabels ?? []).map((bar, index) => (
+                            <option key={index + 1} value={index + 1}>
+                              {bar.pickup ? t('layout.pickupBar') : (bar.label || t('layout.barNumberFallback').replace('{n}', String(index + 1)))}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-bar-width">{t('layout.barWidth')}</label>
+                        <div className="gsp-inline">
+                          <input
+                            id="gsp-bar-width"
+                            type="range"
+                            min={50}
+                            max={200}
+                            step={5}
+                            value={barWidths[barWidthTarget] ?? 100}
+                            onChange={(event) => {
+                              const value = Number(event.target.value);
+                              const next = { ...barWidthsRef.current };
+                              if (value === 100) delete next[barWidthTarget];
+                              else next[barWidthTarget] = value;
+                              applyBarWidths(next);
+                            }}
+                            disabled={!meta?.bars}
+                          />
+                          <span className="gsp-value">{barWidths[barWidthTarget] ?? 100}%</span>
+                        </div>
+                      </div>
+                      <div className="gsp-inline" style={{ flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="gsp-btn is-small is-ghost"
+                          disabled={!barWidths[barWidthTarget]}
+                          onClick={() => {
+                            const next = { ...barWidthsRef.current };
+                            delete next[barWidthTarget];
+                            applyBarWidths(next);
+                          }}
+                        >
+                          {t('layout.barWidthReset')}
+                        </button>
+                        <button
+                          type="button"
+                          className="gsp-btn is-small is-ghost"
+                          disabled={!Object.keys(barWidths).length}
+                          onClick={() => applyBarWidths({})}
+                        >
+                          {t('layout.barWidthResetAll')}
+                        </button>
+                      </div>
+                      <p className="gsp-hint">{t('layout.barWidthHint')}</p>
+                    </div>
+                  </details>
+                </>
+              )}
+
+              {settingsTab === 'style' && (
+                <>
+                  <section className="gsp-group">
+                    <div className="gsp-vs-group-head">
+                      <h4>{t('layout.colors')}</h4>
+                      <button
+                        type="button"
+                        className="gsp-btn is-small is-ghost"
+                        onClick={() => {
+                          const defaults = defaultPlayerLayout();
+                          applyPlayerLayout({
+                            ...playerLayoutRef.current,
+                            colors: defaults.colors,
+                            fonts: defaults.fonts,
+                          });
+                        }}
+                      >
+                        {t('layout.reset')}
+                      </button>
+                    </div>
+                    <div className="gsp-color-grid">
+                      {([
+                        ['main', 'gsp-color-main', 'layout.colorMain'],
+                        ['staff', 'gsp-color-staff', 'layout.colorStaff'],
+                        ['bar', 'gsp-color-bar', 'layout.colorBar'],
+                        ['barNumber', 'gsp-color-number', 'layout.colorBarNumber'],
+                        ['info', 'gsp-color-info', 'layout.colorInfo'],
+                      ] as const).map(([key, inputId, label]) => (
+                        <label className="gsp-color-item" key={key} htmlFor={inputId}>
+                          <input
+                            id={inputId}
+                            type="color"
+                            value={playerLayout.colors[key]}
+                            onChange={(event) => applyPlayerLayout({
+                              ...playerLayoutRef.current,
+                              colors: { ...playerLayoutRef.current.colors, [key]: event.target.value },
+                            })}
+                          />
+                          <span>{t(label)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="gsp-group">
+                    <h4>{t('layout.fonts')}</h4>
+                    <div className="gsp-field">
+                      <label htmlFor="gsp-font-element">{t('layout.fontElement')}</label>
+                      <select
+                        id="gsp-font-element"
+                        className="gsp-select"
+                        value={fontKey}
+                        onChange={(event) => setFontKey(event.target.value as FontKey)}
+                      >
+                        {FONT_KEYS.map((key) => (
+                          <option key={key} value={key}>{t(`layout.font.${key}`)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="gsp-field">
+                      <label htmlFor="gsp-font-family">{t('layout.fontFamily')}</label>
+                      <input
+                        id="gsp-font-family"
+                        className="gsp-input"
+                        type="text"
+                        value={selectedFont.family ?? ''}
+                        placeholder={t('layout.fontDefault')}
+                        onChange={(event) => applyFont({ family: event.target.value })}
+                      />
+                    </div>
+                    <div className="gsp-field">
+                      <label htmlFor="gsp-font-size">{t('layout.fontSize')}</label>
+                      <div className="gsp-inline">
+                        <input
+                          id="gsp-font-size"
+                          className="gsp-input"
+                          type="number"
+                          min={6}
+                          max={72}
+                          step={1}
+                          value={selectedFont.size ?? ''}
+                          placeholder={t('layout.fontDefault')}
+                          onChange={(event) => {
+                            const size = Number(event.target.value);
+                            applyFont({ size: Number.isFinite(size) && size > 0 ? size : undefined });
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="gsp-btn is-small is-ghost"
+                          onClick={() => {
+                            const fonts = { ...playerLayoutRef.current.fonts };
+                            delete fonts[fontKey];
+                            applyPlayerLayout({ ...playerLayoutRef.current, fonts });
+                          }}
+                        >
+                          {t('layout.fontClear')}
+                        </button>
+                      </div>
+                    </div>
+                    <p className="gsp-hint">{t('layout.fontHint')}</p>
+                  </section>
+                </>
+              )}
             </div>
             <div className="gsp-side-foot">
               <a href="https://www.alphatab.net" target="_blank" rel="noreferrer">
@@ -1884,16 +1943,9 @@ export function Player(props: { t?: Translate }): React.ReactElement {
                 <>
                   <p className="gsp-hint">{t('audio.noMedia')}</p>
                   {meta?.hasBackingTrack && <span className="gsp-chip is-accent">{t('audio.embedded')}</span>}
-                  <label className="gsp-check" style={{ marginTop: 10 }}>
-                    <input type="checkbox" checked={countIn} onChange={(event) => changeCountIn(event.target.checked)} />
-                    {t('countIn')}
-                  </label>
                   <div className="gsp-inline" style={{ marginTop: 12 }}>
                     <button type="button" className="gsp-btn is-primary" onClick={() => mediaInputRef.current?.click()}>
                       <AudioIcon /> {t('audio.load')}
-                    </button>
-                    <button type="button" className="gsp-btn is-ghost is-small" onClick={() => fileInputRef.current?.click()}>
-                      {t('header.open')}
                     </button>
                   </div>
                 </>

@@ -229,7 +229,10 @@ function CanvasSettings(props: {
           {t('studio.showMargins')}
         </label>
         <div className="gsp-field">
-          <label>{t('studio.theme')}</label>
+          <label>
+            {t('studio.theme')}
+            <span className="gsp-help" title={t('studio.themeHint')} aria-label={t('studio.themeHint')} tabIndex={0}>!</span>
+          </label>
           <div className="gsp-seg gsp-vs-seg">
             {(['light', 'dark'] as const).map((theme) => (
               <button
@@ -243,7 +246,6 @@ function CanvasSettings(props: {
             ))}
           </div>
         </div>
-        <p className="gsp-hint">{t('studio.themeHint')}</p>
         <p className="gsp-hint">{t('studio.canvasHint')}</p>
         <div className="gsp-vs-size-readout">
           <span className="gsp-chip is-accent">{frame.width} × {frame.height}</span>
@@ -308,6 +310,7 @@ export function VideoStudio(props: VideoStudioProps): any {
   const [muted, setMuted] = useState(false);
   const [audioFailed, setAudioFailed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(initialExportState.settingsOpen);
+  const [activeTab, setActiveTab] = useState<'canvas' | 'layout' | 'cursor' | 'style'>('canvas');
   const [exportOpen, setExportOpen] = useState(false);
   const [exportSettings, setExportSettings] = useState<ExportSettings>(initialExportState.exportSettings);
   const [cursorAppearance, setCursorAppearance] = useState<CursorStyle>(initialExportState.cursor ?? DEFAULT_CURSOR_STYLE);
@@ -1159,6 +1162,9 @@ export function VideoStudio(props: VideoStudioProps): any {
     props.onClose();
   };
 
+  const customBarWidthCount = Object.keys(props.barWidths).length;
+  const creditModified = creditAdjust.dx !== 0 || creditAdjust.dy !== 0 || creditAdjust.scale !== 1;
+
   return (
     <div ref={rootRef} className={`gsp-studio ${settingsOpen ? 'has-settings' : ''}`} tabIndex={-1}>
       <header className="gsp-vs-top">
@@ -1305,509 +1311,574 @@ export function VideoStudio(props: VideoStudioProps): any {
                 <CloseIcon />
               </button>
             </div>
+            <div className="gsp-tabs" role="tablist" aria-label={t('studio.settings')}>
+              {(['canvas', 'layout', 'cursor', 'style'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  data-gsp-tab={tab}
+                  aria-selected={activeTab === tab}
+                  className={`gsp-tab ${activeTab === tab ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab(tab)}
+                >
+                  {t(`tab.${tab}`)}
+                </button>
+              ))}
+            </div>
             <fieldset className="gsp-vs-fieldset" disabled={exporting}>
-              <div className="gsp-vs-side-body">
-                <CanvasSettings
-                  t={t}
-                  studio={props.studio}
-                  frame={previewSize}
-                  onChange={props.onStudioChange}
-                />
-
-                <section className="gsp-group">
-                  <h4>{t('studio.cursor')}</h4>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-cursor-color">{t('studio.cursorColor')}</label>
-                    <input
-                      id="gsp-vs-cursor-color"
-                      className="gsp-color"
-                      type="color"
-                      value={cursorAppearance.color}
-                      onChange={(event) => setCursorAppearance((current) => ({ ...current, color: event.target.value }))}
+              <div className="gsp-vs-side-body" role="tabpanel">
+                {activeTab === 'canvas' && (
+                  <>
+                    <CanvasSettings
+                      t={t}
+                      studio={props.studio}
+                      frame={previewSize}
+                      onChange={props.onStudioChange}
                     />
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-cursor-width">
-                      {t('studio.cursorWidth')}
-                      <span className="gsp-help" title={t('studio.cursorHint')} aria-label={t('studio.cursorHint')} tabIndex={0}>!</span>
-                    </label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-cursor-width"
-                        type="range"
-                        min={1}
-                        max={12}
-                        step={0.5}
-                        value={cursorAppearance.width}
-                        onChange={(event) => setCursorAppearance((current) => ({ ...current, width: Number(event.target.value) }))}
-                      />
-                      <span className="gsp-value">{cursorAppearance.width}px</span>
-                    </div>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-cursor-opacity">{t('studio.cursorOpacity')}</label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-cursor-opacity"
-                        type="range"
-                        min={10}
-                        max={100}
-                        step={5}
-                        value={Math.round(cursorAppearance.opacity * 100)}
-                        onChange={(event) => setCursorAppearance((current) => ({ ...current, opacity: Number(event.target.value) / 100 }))}
-                      />
-                      <span className="gsp-value">{Math.round(cursorAppearance.opacity * 100)}%</span>
-                    </div>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-cursor-effect">{t('studio.cursorEffect')}</label>
-                    <select
-                      id="gsp-vs-cursor-effect"
-                      className="gsp-select"
-                      value={cursorAppearance.effect}
-                      onChange={(event) => setCursorAppearance((current) => ({ ...current, effect: event.target.value as CursorStyle['effect'] }))}
-                    >
-                      <option value="none">{t('studio.cursorEffectNone')}</option>
-                      <option value="glow">{t('studio.cursorEffectGlow')}</option>
-                    </select>
-                  </div>
-                  {cursorAppearance.effect !== 'none' && (
-                    <div className="gsp-field">
-                      <label htmlFor="gsp-vs-cursor-strength">{t('studio.cursorStrength')}</label>
-                      <div className="gsp-inline">
-                        <input
-                          id="gsp-vs-cursor-strength"
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={5}
-                          value={Math.round(cursorAppearance.effectStrength * 100)}
-                          onChange={(event) => setCursorAppearance((current) => ({ ...current, effectStrength: Number(event.target.value) / 100 }))}
-                        />
-                        <span className="gsp-value">{Math.round(cursorAppearance.effectStrength * 100)}%</span>
-                      </div>
-                    </div>
-                  )}
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-cursor-length">{t('studio.cursorLength')}</label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-cursor-length"
-                        type="range"
-                        min={0}
-                        max={200}
-                        step={5}
-                        value={Math.round((cursorAppearance.length ?? DEFAULT_CURSOR_STYLE.length) * 100)}
-                        onChange={(event) => setCursorAppearance((current) => ({ ...current, length: Number(event.target.value) / 100 }))}
-                      />
-                      <span className="gsp-value">{Math.round((cursorAppearance.length ?? DEFAULT_CURSOR_STYLE.length) * 100)}%</span>
-                    </div>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-cursor-smoothing">
-                      {t('studio.cursorSmoothing')}
-                      <span className="gsp-help" title={t('studio.cursorSmoothingHint')} aria-label={t('studio.cursorSmoothingHint')} tabIndex={0}>!</span>
-                    </label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-cursor-smoothing"
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={Math.round((cursorAppearance.smoothing ?? 0) * 100)}
-                        onChange={(event) => setCursorAppearance((current) => ({ ...current, smoothing: Number(event.target.value) / 100 }))}
-                      />
-                      <span className="gsp-value">{Math.round((cursorAppearance.smoothing ?? 0) * 100)}%</span>
-                    </div>
-                  </div>
-                  <div className="gsp-field">
-                    <label>
-                      {t('studio.cursorLookahead')}
-                      <span className="gsp-help" title={t('studio.cursorLookaheadHint')} aria-label={t('studio.cursorLookaheadHint')} tabIndex={0}>!</span>
-                    </label>
-                    <div className="gsp-seg gsp-vs-seg">
-                      {(['off', 'conservative', 'normal', 'aggressive'] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          className={cursorAppearance.lookahead === mode ? 'is-on' : ''}
-                          onClick={() => setCursorAppearance((current) => ({ ...current, lookahead: mode }))}
+
+                    <section className="gsp-group">
+                      <h4>{t('studio.track')}</h4>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-track">{t('layout.track')}</label>
+                        <select
+                          id="gsp-vs-track"
+                          className="gsp-select"
+                          value={props.trackIndex}
+                          onChange={(event) => props.onTrackChange(Number(event.target.value))}
                         >
-                          {t(`studio.lookahead.${mode}`)}
+                          {(props.meta?.tracks ?? []).map((track) => (
+                            <option key={track.index} value={track.index}>{track.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="gsp-field">
+                        <label>{t('layout.notation')}</label>
+                        <div className="gsp-inline">
+                          <label className="gsp-check">
+                            <input
+                              type="checkbox"
+                              checked={props.notation.standard}
+                              onChange={(event) => props.onNotationChange({ standard: event.target.checked })}
+                            />
+                            {t('layout.standard')}
+                          </label>
+                          <label className="gsp-check">
+                            <input
+                              type="checkbox"
+                              checked={props.notation.tab}
+                              onChange={(event) => props.onNotationChange({ tab: event.target.checked })}
+                            />
+                            {t('layout.tab')}
+                          </label>
+                        </div>
+                      </div>
+                      <div className="gsp-vs-source">
+                        <span className="gsp-chip">{props.external ? props.external.name : props.meta?.hasBackingTrack ? t('audio.embedded') : t('studio.midiSource')}</span>
+                      </div>
+                      {/* The chip is a single-line label; the full sentence has to wrap
+                          into a hint, otherwise it widens the whole side panel. */}
+                      {midiMode && <p className="gsp-hint">{t('export.noAudioTrack')}</p>}
+                    </section>
+                  </>
+                )}
+
+                {activeTab === 'layout' && (
+                  <>
+                    <section className="gsp-group">
+                      <div className="gsp-vs-group-head">
+                        <h4>{t('layout.title')}</h4>
+                        <button
+                          type="button"
+                          className="gsp-btn is-small is-ghost"
+                          onClick={() => props.onLayoutChange({
+                            ...props.layout,
+                            mode: 'page',
+                            scale: 1,
+                            stretch: 1,
+                            barsPerRow: -1,
+                            voice2: 100,
+                          })}
+                        >
+                          {t('layout.reset')}
                         </button>
-                      ))}
-                    </div>
-                  </div>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-mode">{t('layout.mode')}</label>
+                        <select
+                          id="gsp-vs-mode"
+                          className="gsp-select"
+                          value={props.layout.mode}
+                          onChange={(event) => props.onLayoutChange({ ...props.layout, mode: event.target.value as LayoutMode })}
+                        >
+                          {(['page', 'pageLine', 'horizontal'] as LayoutMode[]).map((mode) => (
+                            <option key={mode} value={mode}>{t(`layout.${mode}`)}</option>
+                          ))}
+                        </select>
+                      </div>
+                      {props.layout.mode === 'horizontal' && <p className="gsp-hint">{t('studio.horizontalHint')}</p>}
+                      {props.layout.mode === 'pageLine' && <p className="gsp-hint">{t('studio.singleLineHint')}</p>}
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-scale">{t('layout.scale')}</label>
+                        <div className="gsp-inline">
+                          <input
+                            id="gsp-vs-scale"
+                            type="range"
+                            min={25}
+                            max={400}
+                            step={5}
+                            value={Math.round(props.layout.scale * 100)}
+                            onChange={(event) => props.onLayoutChange({ ...props.layout, scale: Number(event.target.value) / 100 })}
+                          />
+                          <span className="gsp-value">{Math.round(props.layout.scale * 100)}%</span>
+                        </div>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-stretch">
+                          {t('layout.stretch')}
+                          <span className="gsp-help" title={t('layout.stretchHint')} aria-label={t('layout.stretchHint')} tabIndex={0}>!</span>
+                        </label>
+                        <div className="gsp-inline">
+                          <input
+                            id="gsp-vs-stretch"
+                            type="range"
+                            min={20}
+                            max={200}
+                            step={5}
+                            value={Math.round(props.layout.stretch * 100)}
+                            onChange={(event) => props.onLayoutChange({ ...props.layout, stretch: Number(event.target.value) / 100 })}
+                          />
+                          <span className="gsp-value">{Math.round(props.layout.stretch * 100)}%</span>
+                        </div>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-bars">{t('layout.barsPerRow')}</label>
+                        <select
+                          id="gsp-vs-bars"
+                          className="gsp-select"
+                          value={props.layout.barsPerRow}
+                          onChange={(event) => props.onLayoutChange({ ...props.layout, barsPerRow: Number(event.target.value) })}
+                          disabled={props.layout.mode === 'horizontal'}
+                        >
+                          <option value={-1}>{t('layout.auto')}</option>
+                          {[1, 2, 3, 4, 5, 6, 7, 8].map((count) => (
+                            <option key={count} value={count}>{count}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-voice2">
+                          {t('layout.voice2')}
+                          <span className="gsp-help" title={t('layout.voice2Hint')} aria-label={t('layout.voice2Hint')} tabIndex={0}>!</span>
+                        </label>
+                        <div className="gsp-inline">
+                          <input
+                            id="gsp-vs-voice2"
+                            type="range"
+                            min={20}
+                            max={100}
+                            step={5}
+                            value={props.layout.voice2}
+                            onChange={(event) => props.onLayoutChange({ ...props.layout, voice2: Number(event.target.value) })}
+                          />
+                          <span className="gsp-value">{props.layout.voice2}%</span>
+                        </div>
+                      </div>
+                    </section>
 
-                </section>
+                    <details className="gsp-collapse">
+                      <summary>
+                        <span>{t('layout.barWidths')}</span>
+                        {customBarWidthCount > 0 && (
+                          <span className="gsp-collapse-badge">{customBarWidthCount}</span>
+                        )}
+                        <span className="gsp-collapse-caret" aria-hidden="true" />
+                      </summary>
+                      <div className="gsp-collapse-body">
+                        <div className="gsp-field">
+                          <label htmlFor="gsp-vs-bar-target">{t('layout.bar')}</label>
+                          <select
+                            id="gsp-vs-bar-target"
+                            className="gsp-select"
+                            value={props.barWidthTarget}
+                            onChange={(event) => props.onBarWidthTargetChange(Number(event.target.value))}
+                            disabled={!props.meta?.bars}
+                          >
+                            {(props.meta?.barLabels ?? []).map((bar, index) => (
+                              <option key={index + 1} value={index + 1}>
+                                {bar.pickup ? t('layout.pickupBar') : (bar.label || t('layout.barNumberFallback').replace('{n}', String(index + 1)))}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="gsp-field">
+                          <label htmlFor="gsp-vs-bar-width">{t('layout.barWidth')}</label>
+                          <div className="gsp-inline">
+                            <input
+                              id="gsp-vs-bar-width"
+                              type="range"
+                              min={50}
+                              max={200}
+                              step={5}
+                              value={props.barWidths[props.barWidthTarget] ?? 100}
+                              onChange={(event) => props.onBarWidthChange(props.barWidthTarget, Number(event.target.value))}
+                              disabled={!props.meta?.bars}
+                            />
+                            <span className="gsp-value">{props.barWidths[props.barWidthTarget] ?? 100}%</span>
+                          </div>
+                        </div>
+                        <div className="gsp-inline" style={{ flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="gsp-btn is-small is-ghost"
+                            disabled={!props.barWidths[props.barWidthTarget]}
+                            onClick={() => props.onBarWidthReset(props.barWidthTarget)}
+                          >
+                            {t('layout.barWidthReset')}
+                          </button>
+                          <button
+                            type="button"
+                            className="gsp-btn is-small is-ghost"
+                            disabled={!customBarWidthCount}
+                            onClick={() => props.onBarWidthReset()}
+                          >
+                            {t('layout.barWidthResetAll')}
+                          </button>
+                        </div>
+                        <p className="gsp-hint">{t('layout.barWidthHint')}</p>
+                      </div>
+                    </details>
+                  </>
+                )}
 
-                <section className="gsp-group">
-                  <h4>{t('layout.title')}</h4>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-mode">{t('layout.mode')}</label>
-                    <select
-                      id="gsp-vs-mode"
-                      className="gsp-select"
-                      value={props.layout.mode}
-                      onChange={(event) => props.onLayoutChange({ ...props.layout, mode: event.target.value as LayoutMode })}
-                    >
-                      {(['page', 'pageLine', 'horizontal'] as LayoutMode[]).map((mode) => (
-                        <option key={mode} value={mode}>{t(`layout.${mode}`)}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {props.layout.mode === 'horizontal' && <p className="gsp-hint">{t('studio.horizontalHint')}</p>}
-                  {props.layout.mode === 'pageLine' && <p className="gsp-hint">{t('studio.singleLineHint')}</p>}
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-scale">{t('layout.scale')}</label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-scale"
-                        type="range"
-                        min={25}
-                        max={400}
-                        step={5}
-                        value={Math.round(props.layout.scale * 100)}
-                        onChange={(event) => props.onLayoutChange({ ...props.layout, scale: Number(event.target.value) / 100 })}
-                      />
-                      <span className="gsp-value">{Math.round(props.layout.scale * 100)}%</span>
-                    </div>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-stretch">{t('layout.stretch')}</label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-stretch"
-                        type="range"
-                        min={20}
-                        max={200}
-                        step={5}
-                        value={Math.round(props.layout.stretch * 100)}
-                        onChange={(event) => props.onLayoutChange({ ...props.layout, stretch: Number(event.target.value) / 100 })}
-                      />
-                      <span className="gsp-value">{Math.round(props.layout.stretch * 100)}%</span>
-                    </div>
-                  </div>
-                  <p className="gsp-hint">{t('layout.stretchHint')}</p>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-bars">{t('layout.barsPerRow')}</label>
-                    <select
-                      id="gsp-vs-bars"
-                      className="gsp-select"
-                      value={props.layout.barsPerRow}
-                      onChange={(event) => props.onLayoutChange({ ...props.layout, barsPerRow: Number(event.target.value) })}
-                      disabled={props.layout.mode === 'horizontal'}
-                    >
-                      <option value={-1}>{t('layout.auto')}</option>
-                      {[1, 2, 3, 4, 5, 6, 7, 8].map((count) => (
-                        <option key={count} value={count}>{count}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="gsp-field">
-                    <label>{t('layout.notation')}</label>
-                    <div className="gsp-inline">
-                      <label className="gsp-check">
+                {activeTab === 'cursor' && (
+                  <>
+                    <section className="gsp-group">
+                      <h4>{t('studio.cursor')}</h4>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-cursor-color">{t('studio.cursorColor')}</label>
                         <input
-                          type="checkbox"
-                          checked={props.notation.standard}
-                          onChange={(event) => props.onNotationChange({ standard: event.target.checked })}
+                          id="gsp-vs-cursor-color"
+                          className="gsp-color"
+                          type="color"
+                          value={cursorAppearance.color}
+                          onChange={(event) => setCursorAppearance((current) => ({ ...current, color: event.target.value }))}
                         />
-                        {t('layout.standard')}
-                      </label>
-                      <label className="gsp-check">
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-cursor-width">
+                          {t('studio.cursorWidth')}
+                          <span className="gsp-help" title={t('studio.cursorHint')} aria-label={t('studio.cursorHint')} tabIndex={0}>!</span>
+                        </label>
+                        <div className="gsp-inline">
+                          <input
+                            id="gsp-vs-cursor-width"
+                            type="range"
+                            min={1}
+                            max={12}
+                            step={0.5}
+                            value={cursorAppearance.width}
+                            onChange={(event) => setCursorAppearance((current) => ({ ...current, width: Number(event.target.value) }))}
+                          />
+                          <span className="gsp-value">{cursorAppearance.width}px</span>
+                        </div>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-cursor-opacity">{t('studio.cursorOpacity')}</label>
+                        <div className="gsp-inline">
+                          <input
+                            id="gsp-vs-cursor-opacity"
+                            type="range"
+                            min={10}
+                            max={100}
+                            step={5}
+                            value={Math.round(cursorAppearance.opacity * 100)}
+                            onChange={(event) => setCursorAppearance((current) => ({ ...current, opacity: Number(event.target.value) / 100 }))}
+                          />
+                          <span className="gsp-value">{Math.round(cursorAppearance.opacity * 100)}%</span>
+                        </div>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-cursor-length">{t('studio.cursorLength')}</label>
+                        <div className="gsp-inline">
+                          <input
+                            id="gsp-vs-cursor-length"
+                            type="range"
+                            min={0}
+                            max={200}
+                            step={5}
+                            value={Math.round((cursorAppearance.length ?? DEFAULT_CURSOR_STYLE.length) * 100)}
+                            onChange={(event) => setCursorAppearance((current) => ({ ...current, length: Number(event.target.value) / 100 }))}
+                          />
+                          <span className="gsp-value">{Math.round((cursorAppearance.length ?? DEFAULT_CURSOR_STYLE.length) * 100)}%</span>
+                        </div>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-cursor-effect">{t('studio.cursorEffect')}</label>
+                        <select
+                          id="gsp-vs-cursor-effect"
+                          className="gsp-select"
+                          value={cursorAppearance.effect}
+                          onChange={(event) => setCursorAppearance((current) => ({ ...current, effect: event.target.value as CursorStyle['effect'] }))}
+                        >
+                          <option value="none">{t('studio.cursorEffectNone')}</option>
+                          <option value="glow">{t('studio.cursorEffectGlow')}</option>
+                        </select>
+                      </div>
+                      {cursorAppearance.effect !== 'none' && (
+                        <div className="gsp-field">
+                          <label htmlFor="gsp-vs-cursor-strength">{t('studio.cursorStrength')}</label>
+                          <div className="gsp-inline">
+                            <input
+                              id="gsp-vs-cursor-strength"
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={5}
+                              value={Math.round(cursorAppearance.effectStrength * 100)}
+                              onChange={(event) => setCursorAppearance((current) => ({ ...current, effectStrength: Number(event.target.value) / 100 }))}
+                            />
+                            <span className="gsp-value">{Math.round(cursorAppearance.effectStrength * 100)}%</span>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+
+                    <details className="gsp-collapse" open={props.layout.mode === 'horizontal'}>
+                      <summary>
+                        <span>{t('studio.cursorMotion')}</span>
+                        <span className="gsp-collapse-caret" aria-hidden="true" />
+                      </summary>
+                      <div className="gsp-collapse-body">
+                        <div className="gsp-field">
+                          <label htmlFor="gsp-vs-cursor-smoothing">
+                            {t('studio.cursorSmoothing')}
+                            <span className="gsp-help" title={t('studio.cursorSmoothingHint')} aria-label={t('studio.cursorSmoothingHint')} tabIndex={0}>!</span>
+                          </label>
+                          <div className="gsp-inline">
+                            <input
+                              id="gsp-vs-cursor-smoothing"
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={5}
+                              value={Math.round((cursorAppearance.smoothing ?? 0) * 100)}
+                              onChange={(event) => setCursorAppearance((current) => ({ ...current, smoothing: Number(event.target.value) / 100 }))}
+                            />
+                            <span className="gsp-value">{Math.round((cursorAppearance.smoothing ?? 0) * 100)}%</span>
+                          </div>
+                        </div>
+                        <div className="gsp-field">
+                          <label>
+                            {t('studio.cursorLookahead')}
+                            <span className="gsp-help" title={t('studio.cursorLookaheadHint')} aria-label={t('studio.cursorLookaheadHint')} tabIndex={0}>!</span>
+                          </label>
+                          <div className="gsp-seg gsp-vs-seg">
+                            {(['off', 'conservative', 'normal', 'aggressive'] as const).map((mode) => (
+                              <button
+                                key={mode}
+                                type="button"
+                                className={cursorAppearance.lookahead === mode ? 'is-on' : ''}
+                                onClick={() => setCursorAppearance((current) => ({ ...current, lookahead: mode }))}
+                              >
+                                {t(`studio.lookahead.${mode}`)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </details>
+                  </>
+                )}
+
+                {activeTab === 'style' && (
+                  <>
+                    <section className="gsp-group">
+                      <h4>{t('layout.colors')}</h4>
+                      <div className={`gsp-color-grid ${props.studio.theme === 'dark' ? 'is-disabled' : ''}`}>
+                        {([
+                          ['main', 'layout.colorMain'],
+                          ['staff', 'layout.colorStaff'],
+                          ['bar', 'layout.colorBar'],
+                          ['barNumber', 'layout.colorBarNumber'],
+                          ['info', 'layout.colorInfo'],
+                        ] as const).map(([key, label]) => (
+                          <label className="gsp-color-item" key={key} htmlFor={`gsp-vs-color-${key}`}>
+                            <input
+                              id={`gsp-vs-color-${key}`}
+                              type="color"
+                              disabled={props.studio.theme === 'dark'}
+                              value={props.layout.colors[key]}
+                              onChange={(event) => props.onLayoutChange({
+                                ...props.layout,
+                                colors: { ...props.layout.colors, [key]: event.target.value },
+                              })}
+                            />
+                            <span>{t(label)}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {props.studio.theme === 'dark' && (
+                        <p className="gsp-hint">{t('studio.colorsDarkHint')}</p>
+                      )}
+                    </section>
+
+                    <section className="gsp-group">
+                      <h4>{t('layout.fonts')}</h4>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-font-element">{t('layout.fontElement')}</label>
+                        <select
+                          id="gsp-vs-font-element"
+                          className="gsp-select"
+                          value={fontKey}
+                          onChange={(event) => setFontKey(event.target.value as FontKey)}
+                        >
+                          {FONT_KEYS.map((key) => (
+                            <option key={key} value={key}>{t(`layout.font.${key}`)}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-font-family">{t('layout.fontFamily')}</label>
                         <input
-                          type="checkbox"
-                          checked={props.notation.tab}
-                          onChange={(event) => props.onNotationChange({ tab: event.target.checked })}
+                          id="gsp-vs-font-family"
+                          className="gsp-input"
+                          type="text"
+                          value={selectedFont.family ?? ''}
+                          placeholder={t('layout.fontDefault')}
+                          onChange={(event) => applyFont({ family: event.target.value })}
                         />
-                        {t('layout.tab')}
-                      </label>
-                    </div>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-voice2">{t('layout.voice2')}</label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-voice2"
-                        type="range"
-                        min={20}
-                        max={100}
-                        step={5}
-                        value={props.layout.voice2}
-                        onChange={(event) => props.onLayoutChange({ ...props.layout, voice2: Number(event.target.value) })}
-                      />
-                      <span className="gsp-value">{props.layout.voice2}%</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="gsp-btn is-small is-ghost"
-                    onClick={() => props.onLayoutChange({
-                      ...props.layout,
-                      mode: 'page',
-                      scale: 1,
-                      stretch: 1,
-                      barsPerRow: -1,
-                      voice2: 100,
-                    })}
-                  >
-                    {t('layout.reset')}
-                  </button>
-                </section>
+                      </div>
+                      <div className="gsp-field">
+                        <label htmlFor="gsp-vs-font-size">{t('layout.fontSize')}</label>
+                        <div className="gsp-inline">
+                          <input
+                            id="gsp-vs-font-size"
+                            className="gsp-input"
+                            type="number"
+                            min={6}
+                            max={72}
+                            step={1}
+                            value={selectedFont.size ?? ''}
+                            placeholder={t('layout.fontDefault')}
+                            onChange={(event) => {
+                              const size = Number(event.target.value);
+                              applyFont({ size: Number.isFinite(size) && size > 0 ? size : undefined });
+                            }}
+                          />
+                          <button type="button" className="gsp-btn is-small is-ghost" onClick={clearFont}>
+                            {t('layout.fontClear')}
+                          </button>
+                        </div>
+                      </div>
+                      <p className="gsp-hint">{t('layout.fontHint')}</p>
+                    </section>
 
-                <section className="gsp-group">
-                  <h4>{t('studio.creditTitle')}</h4>
-                  <p className="gsp-hint">{t('studio.creditHint')}</p>
-                  <p className="gsp-hint">
-                    {t(`layout.${creditView}`)}
-                    {' · '}
-                    {creditStaff === 'both'
-                      ? `${t('layout.standard')} + ${t('layout.tab')}`
-                      : t('layout.tab')}
-                  </p>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-credit-x">{t('studio.creditX')}</label>
-                    <div className="gsp-inline">
-                      <button
-                        type="button"
-                        className="gsp-btn is-small is-ghost"
-                        aria-label={t('studio.creditDecrease')}
-                        onClick={() => bumpCredit('dx', -0.1)}
-                      >
-                        −
-                      </button>
-                      <input
-                        id="gsp-vs-credit-x"
-                        className="gsp-credit-range"
-                        type="range"
-                        min={-100}
-                        max={100}
-                        step={1}
-                        value={Math.round(creditAdjust.dx * 10)}
-                        onChange={(event) => updateCredit({ dx: Number(event.target.value) / 10 })}
-                      />
-                      <button
-                        type="button"
-                        className="gsp-btn is-small is-ghost"
-                        aria-label={t('studio.creditIncrease')}
-                        onClick={() => bumpCredit('dx', 0.1)}
-                      >
-                        +
-                      </button>
-                      <span className="gsp-value">{creditAdjust.dx.toFixed(1)}</span>
-                    </div>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-credit-y">{t('studio.creditY')}</label>
-                    <div className="gsp-inline">
-                      <button
-                        type="button"
-                        className="gsp-btn is-small is-ghost"
-                        aria-label={t('studio.creditDecrease')}
-                        onClick={() => bumpCredit('dy', -0.1)}
-                      >
-                        −
-                      </button>
-                      <input
-                        id="gsp-vs-credit-y"
-                        className="gsp-credit-range"
-                        type="range"
-                        min={-100}
-                        max={100}
-                        step={1}
-                        value={Math.round(creditAdjust.dy * 10)}
-                        onChange={(event) => updateCredit({ dy: Number(event.target.value) / 10 })}
-                      />
-                      <button
-                        type="button"
-                        className="gsp-btn is-small is-ghost"
-                        aria-label={t('studio.creditIncrease')}
-                        onClick={() => bumpCredit('dy', 0.1)}
-                      >
-                        +
-                      </button>
-                      <span className="gsp-value">{creditAdjust.dy.toFixed(1)}</span>
-                    </div>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-credit-scale">{t('studio.creditScale')}</label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-credit-scale"
-                        type="range"
-                        min={20}
-                        max={300}
-                        step={5}
-                        value={Math.round(creditAdjust.scale * 100)}
-                        onChange={(event) => updateCredit({ scale: Number(event.target.value) / 100 })}
-                      />
-                      <span className="gsp-value">{Math.round(creditAdjust.scale * 100)}%</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="gsp-btn is-small is-ghost"
-                    onClick={() => updateCredit({ dx: 0, dy: 0, scale: 1 })}
-                  >
-                    {t('studio.creditReset')}
-                  </button>
-                </section>
-
-                <section className="gsp-group">
-                  <h4>{t('layout.barWidths')}</h4>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-bar-target">{t('layout.bar')}</label>
-                    <select
-                      id="gsp-vs-bar-target"
-                      className="gsp-select"
-                      value={props.barWidthTarget}
-                      onChange={(event) => props.onBarWidthTargetChange(Number(event.target.value))}
-                      disabled={!props.meta?.bars}
-                    >
-                      {(props.meta?.barLabels ?? []).map((bar, index) => (
-                        <option key={index + 1} value={index + 1}>
-                          {bar.pickup ? t('layout.pickupBar') : (bar.label || t('layout.barNumberFallback').replace('{n}', String(index + 1)))}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-bar-width">{t('layout.barWidth')}</label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-bar-width"
-                        type="range"
-                        min={50}
-                        max={200}
-                        step={5}
-                        value={props.barWidths[props.barWidthTarget] ?? 100}
-                        onChange={(event) => props.onBarWidthChange(props.barWidthTarget, Number(event.target.value))}
-                        disabled={!props.meta?.bars}
-                      />
-                      <span className="gsp-value">{props.barWidths[props.barWidthTarget] ?? 100}%</span>
-                    </div>
-                  </div>
-                  <div className="gsp-inline" style={{ flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="gsp-btn is-small is-ghost"
-                      disabled={!props.barWidths[props.barWidthTarget]}
-                      onClick={() => props.onBarWidthReset(props.barWidthTarget)}
-                    >
-                      {t('layout.barWidthReset')}
-                    </button>
-                    <button
-                      type="button"
-                      className="gsp-btn is-small is-ghost"
-                      disabled={!Object.keys(props.barWidths).length}
-                      onClick={() => props.onBarWidthReset()}
-                    >
-                      {t('layout.barWidthResetAll')}
-                    </button>
-                  </div>
-                  <p className="gsp-hint">{t('layout.barWidthHint')}</p>
-                </section>
-
-                <section className="gsp-group">
-                  <h4>{t('layout.colors')}</h4>
-                  {([
-                    ['main', 'layout.colorMain'],
-                    ['staff', 'layout.colorStaff'],
-                    ['bar', 'layout.colorBar'],
-                    ['barNumber', 'layout.colorBarNumber'],
-                    ['info', 'layout.colorInfo'],
-                  ] as const).map(([key, label]) => (
-                    <div className="gsp-field" key={key}>
-                      <label htmlFor={`gsp-vs-color-${key}`}>{t(label)}</label>
-                      <input
-                        id={`gsp-vs-color-${key}`}
-                        className="gsp-color"
-                        type="color"
-                        value={props.layout.colors[key]}
-                        onChange={(event) => props.onLayoutChange({
-                          ...props.layout,
-                          colors: { ...props.layout.colors, [key]: event.target.value },
-                        })}
-                      />
-                    </div>
-                  ))}
-                </section>
-
-                <section className="gsp-group">
-                  <h4>{t('layout.fonts')}</h4>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-font-element">{t('layout.fontElement')}</label>
-                    <select
-                      id="gsp-vs-font-element"
-                      className="gsp-select"
-                      value={fontKey}
-                      onChange={(event) => setFontKey(event.target.value as FontKey)}
-                    >
-                      {FONT_KEYS.map((key) => (
-                        <option key={key} value={key}>{t(`layout.font.${key}`)}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-font-family">{t('layout.fontFamily')}</label>
-                    <input
-                      id="gsp-vs-font-family"
-                      className="gsp-input"
-                      type="text"
-                      value={selectedFont.family ?? ''}
-                      placeholder={t('layout.fontDefault')}
-                      onChange={(event) => applyFont({ family: event.target.value })}
-                    />
-                  </div>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-font-size">{t('layout.fontSize')}</label>
-                    <div className="gsp-inline">
-                      <input
-                        id="gsp-vs-font-size"
-                        className="gsp-input"
-                        type="number"
-                        min={6}
-                        max={72}
-                        step={1}
-                        value={selectedFont.size ?? ''}
-                        placeholder={t('layout.fontDefault')}
-                        onChange={(event) => {
-                          const size = Number(event.target.value);
-                          applyFont({ size: Number.isFinite(size) && size > 0 ? size : undefined });
-                        }}
-                      />
-                      <button type="button" className="gsp-btn is-small is-ghost" onClick={clearFont}>
-                        {t('layout.fontClear')}
-                      </button>
-                    </div>
-                  </div>
-                  <p className="gsp-hint">{t('layout.fontHint')}</p>
-                </section>
-
-                <section className="gsp-group">
-                  <h4>{t('studio.track')}</h4>
-                  <div className="gsp-field">
-                    <label htmlFor="gsp-vs-track">{t('layout.track')}</label>
-                    <select
-                      id="gsp-vs-track"
-                      className="gsp-select"
-                      value={props.trackIndex}
-                      onChange={(event) => props.onTrackChange(Number(event.target.value))}
-                    >
-                      {(props.meta?.tracks ?? []).map((track) => (
-                        <option key={track.index} value={track.index}>{track.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="gsp-vs-source">
-                    <span className="gsp-chip">{props.external ? props.external.name : props.meta?.hasBackingTrack ? t('audio.embedded') : t('studio.midiSource')}</span>
-                  </div>
-                  {/* The chip is a single-line label; the full sentence has to wrap
-                      into a hint, otherwise it widens the whole side panel. */}
-                  {midiMode && <p className="gsp-hint">{t('export.noAudioTrack')}</p>}
-                </section>
+                    <details className="gsp-collapse">
+                      <summary>
+                        <span>{t('studio.creditTitle')}</span>
+                        {creditModified && <span className="gsp-collapse-badge">•</span>}
+                        <span className="gsp-collapse-caret" aria-hidden="true" />
+                      </summary>
+                      <div className="gsp-collapse-body">
+                        <p className="gsp-hint">{t('studio.creditHint')}</p>
+                        <p className="gsp-hint">
+                          {t(`layout.${creditView}`)}
+                          {' · '}
+                          {creditStaff === 'both'
+                            ? `${t('layout.standard')} + ${t('layout.tab')}`
+                            : t('layout.tab')}
+                        </p>
+                        <div className="gsp-field">
+                          <label htmlFor="gsp-vs-credit-x">{t('studio.creditX')}</label>
+                          <div className="gsp-inline">
+                            <button
+                              type="button"
+                              className="gsp-btn is-small is-ghost"
+                              aria-label={t('studio.creditDecrease')}
+                              onClick={() => bumpCredit('dx', -0.1)}
+                            >
+                              −
+                            </button>
+                            <input
+                              id="gsp-vs-credit-x"
+                              className="gsp-credit-range"
+                              type="range"
+                              min={-100}
+                              max={100}
+                              step={1}
+                              value={Math.round(creditAdjust.dx * 10)}
+                              onChange={(event) => updateCredit({ dx: Number(event.target.value) / 10 })}
+                            />
+                            <button
+                              type="button"
+                              className="gsp-btn is-small is-ghost"
+                              aria-label={t('studio.creditIncrease')}
+                              onClick={() => bumpCredit('dx', 0.1)}
+                            >
+                              +
+                            </button>
+                            <span className="gsp-value">{creditAdjust.dx.toFixed(1)}</span>
+                          </div>
+                        </div>
+                        <div className="gsp-field">
+                          <label htmlFor="gsp-vs-credit-y">{t('studio.creditY')}</label>
+                          <div className="gsp-inline">
+                            <button
+                              type="button"
+                              className="gsp-btn is-small is-ghost"
+                              aria-label={t('studio.creditDecrease')}
+                              onClick={() => bumpCredit('dy', -0.1)}
+                            >
+                              −
+                            </button>
+                            <input
+                              id="gsp-vs-credit-y"
+                              className="gsp-credit-range"
+                              type="range"
+                              min={-100}
+                              max={100}
+                              step={1}
+                              value={Math.round(creditAdjust.dy * 10)}
+                              onChange={(event) => updateCredit({ dy: Number(event.target.value) / 10 })}
+                            />
+                            <button
+                              type="button"
+                              className="gsp-btn is-small is-ghost"
+                              aria-label={t('studio.creditIncrease')}
+                              onClick={() => bumpCredit('dy', 0.1)}
+                            >
+                              +
+                            </button>
+                            <span className="gsp-value">{creditAdjust.dy.toFixed(1)}</span>
+                          </div>
+                        </div>
+                        <div className="gsp-field">
+                          <label htmlFor="gsp-vs-credit-scale">{t('studio.creditScale')}</label>
+                          <div className="gsp-inline">
+                            <input
+                              id="gsp-vs-credit-scale"
+                              type="range"
+                              min={20}
+                              max={300}
+                              step={5}
+                              value={Math.round(creditAdjust.scale * 100)}
+                              onChange={(event) => updateCredit({ scale: Number(event.target.value) / 100 })}
+                            />
+                            <span className="gsp-value">{Math.round(creditAdjust.scale * 100)}%</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="gsp-btn is-small is-ghost"
+                          onClick={() => updateCredit({ dx: 0, dy: 0, scale: 1 })}
+                        >
+                          {t('studio.creditReset')}
+                        </button>
+                      </div>
+                    </details>
+                  </>
+                )}
 
                 {!props.exportCodecSupported && (
                   <p className="gsp-hint is-warning">{t('export.noCodecs')}</p>
@@ -1834,7 +1905,7 @@ export function VideoStudio(props: VideoStudioProps): any {
             <p>{t('studio.exportHint')}</p>
 
             <div className="gsp-vs-modal-section">
-              <label className="gsp-vs-modal-label">{t('export.resolution')}</label>
+              <label className="gsp-vs-modal-label">{t('export.sectionVideo')}</label>
               <div className="gsp-seg gsp-vs-seg">
                 {(['720', '1080', 'custom'] as const).map((mode) => (
                   <button
@@ -1886,24 +1957,23 @@ export function VideoStudio(props: VideoStudioProps): any {
                   </p>
                 </>
               )}
+              <div className="gsp-field" style={{ marginTop: 10, marginBottom: 0 }}>
+                <label htmlFor="gsp-vs-fps">{t('export.fps')}</label>
+                <select
+                  id="gsp-vs-fps"
+                  className="gsp-select"
+                  value={exportSettings.fps}
+                  onChange={(event) => setExportSettings((current) => ({ ...current, fps: Number(event.target.value) }))}
+                >
+                  {FPS_OPTIONS.map((fps) => (
+                    <option key={fps} value={fps}>{fps} fps</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="gsp-vs-modal-section">
-              <label className="gsp-vs-modal-label" htmlFor="gsp-vs-fps">{t('export.fps')}</label>
-              <select
-                id="gsp-vs-fps"
-                className="gsp-select"
-                value={exportSettings.fps}
-                onChange={(event) => setExportSettings((current) => ({ ...current, fps: Number(event.target.value) }))}
-              >
-                {FPS_OPTIONS.map((fps) => (
-                  <option key={fps} value={fps}>{fps} fps</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="gsp-vs-modal-section">
-              <label className="gsp-vs-modal-label">{t('export.container')}</label>
+              <label className="gsp-vs-modal-label">{t('export.sectionEncoding')}</label>
               <div className="gsp-seg gsp-vs-seg">
                 {(['webm', 'mp4'] as ExportContainer[]).map((container) => (
                   <button
@@ -1926,57 +1996,66 @@ export function VideoStudio(props: VideoStudioProps): any {
                 ))}
               </div>
 
-              <label className="gsp-vs-modal-label" htmlFor="gsp-vs-codec">{t('export.videoCodec')}</label>
-              <select
-                id="gsp-vs-codec"
-                className="gsp-select"
-                value={exportSettings.videoCodec}
-                onChange={(event) => setExportSettings((current) => ({ ...current, videoCodec: event.target.value as ExportVideoCodec }))}
-              >
-                {VIDEO_CODECS_BY_CONTAINER[exportSettings.container].map((codec) => (
-                  <option
-                    key={codec}
-                    value={codec}
-                    disabled={codecSupport[codec] === false}
+              <div className="gsp-vs-modal-row">
+                <div className="gsp-vs-modal-col">
+                  <label className="gsp-vs-modal-label" htmlFor="gsp-vs-codec">{t('export.videoCodec')}</label>
+                  <select
+                    id="gsp-vs-codec"
+                    className="gsp-select"
+                    value={exportSettings.videoCodec}
+                    onChange={(event) => setExportSettings((current) => ({ ...current, videoCodec: event.target.value as ExportVideoCodec }))}
                   >
-                    {codec === 'avc' ? 'H.264' : codec.toUpperCase()}
-                    {codecSupport[codec] === false ? ` — ${t('export.notSupported')}` : ''}
-                  </option>
-                ))}
-              </select>
+                    {VIDEO_CODECS_BY_CONTAINER[exportSettings.container].map((codec) => (
+                      <option
+                        key={codec}
+                        value={codec}
+                        disabled={codecSupport[codec] === false}
+                      >
+                        {codec === 'avc' ? 'H.264' : codec.toUpperCase()}
+                        {codecSupport[codec] === false ? ` — ${t('export.notSupported')}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <label className="gsp-vs-modal-label" htmlFor="gsp-vs-quality">{t('export.quality')}</label>
-              <select
-                id="gsp-vs-quality"
-                className="gsp-select"
-                value={exportSettings.quality}
-                onChange={(event) => setExportSettings((current) => ({ ...current, quality: event.target.value as ExportQuality }))}
-              >
-                {(['low', 'normal', 'high'] as ExportQuality[]).map((quality) => (
-                  <option key={quality} value={quality}>
-                    {t(`export.quality.${quality}`)} ({(estimateVideoBitrate(outputFrame.width, outputFrame.height, exportSettings.fps, quality) / 1_000_000).toFixed(1)} Mbps)
-                  </option>
-                ))}
-              </select>
+                <div className="gsp-vs-modal-col">
+                  <label className="gsp-vs-modal-label" htmlFor="gsp-vs-quality">{t('export.quality')}</label>
+                  <select
+                    id="gsp-vs-quality"
+                    className="gsp-select"
+                    value={exportSettings.quality}
+                    onChange={(event) => setExportSettings((current) => ({ ...current, quality: event.target.value as ExportQuality }))}
+                  >
+                    {(['low', 'normal', 'high'] as ExportQuality[]).map((quality) => (
+                      <option key={quality} value={quality}>
+                        {t(`export.quality.${quality}`)} ({(estimateVideoBitrate(outputFrame.width, outputFrame.height, exportSettings.fps, quality) / 1_000_000).toFixed(1)} Mbps)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               <p className="gsp-hint">{t('export.qualityHint')}</p>
             </div>
 
-            <label className="gsp-check gsp-vs-audio-check">
-              <input
-                type="checkbox"
-                checked={exportSettings.includeAudio}
-                onChange={(event) => setExportSettings((current) => ({ ...current, includeAudio: event.target.checked }))}
-              />
-              {t('export.includeAudio')}
-            </label>
-            <p className="gsp-hint">
-              {props.audioSource
-                ? props.external
-                  ? t('export.audioExternal')
-                  : t('export.audioEmbedded')
-                : t('export.noAudioTrack')}
-            </p>
-            <p className="gsp-hint">{t('export.note')}</p>
+            <div className="gsp-vs-modal-section">
+              <label className="gsp-vs-modal-label">{t('export.sectionAudio')}</label>
+              <label className="gsp-check">
+                <input
+                  type="checkbox"
+                  checked={exportSettings.includeAudio}
+                  onChange={(event) => setExportSettings((current) => ({ ...current, includeAudio: event.target.checked }))}
+                />
+                {t('export.includeAudio')}
+              </label>
+              <p className="gsp-hint">
+                {props.audioSource
+                  ? props.external
+                    ? t('export.audioExternal')
+                    : t('export.audioEmbedded')
+                  : t('export.noAudioTrack')}
+              </p>
+              <p className="gsp-hint">{t('export.note')}</p>
+            </div>
             {exportError && <div className="gsp-vs-modal-error">{exportError}</div>}
 
             <div className="gsp-modal-actions">

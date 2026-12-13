@@ -58,9 +58,9 @@ Linux 上还没复跑，需要时手工验证。
 5. 打开 `?debug=1&lang=zh`，等 `window.__gsp`，用
    `POST /session/{id}/element/{eid}/value` 给 `input[type=file]` 喂
    `scripts/fixtures/smoke.musicxml`（3 小节、单谱表）。
-6. 字体覆盖与清除：打开设置设标题字号 48px，断言 `elementFonts.get(0).size === 48`，点「清除」后恢复默认 32px。
+6. 字体覆盖与清除：打开设置切到「样式」分页，设标题字号 48px，断言 `elementFonts.get(0).size === 48`，点「清除」后恢复默认 32px。
 7. 点播放键，等 `api.timePosition > 200` 且 `playerState != 0`。
-8. 点「视频工作台」，等画布画出不透明像素，并断言 MIDI 预览静音按钮可切换 `masterVolume` 0/1；三种取景用 `__gsp.setLayout({mode})` 切换后各测一次墨迹；
+8. 点「视频工作台」，等画布画出不透明像素，断言 MIDI 预览静音按钮可切换 `masterVolume` 0/1，并依次切换工作台侧栏 4 个分页（画面 / 排版 / 游标 / 样式）验证无横向溢出；三种取景用 `__gsp.setLayout({mode})` 切换后各测一次墨迹；
    主题用 `__gsp.setStudio({theme:'dark'})` 切到黑底再切回。
 9. 检查 `gp-score-player.{layout,studio,export}.v1` 三个键。
 10. 打开导出对话框 → 选 720p → 开始导出 → 等结果条出现；再校验临时下载目录里的文件头。

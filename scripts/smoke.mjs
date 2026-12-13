@@ -443,6 +443,13 @@ async function main() {
       settings.click();
       return true;
     `);
+    const styleTab = await waitFor('the style tab button', () => driver.exec(`
+      const btn = document.querySelector('.gsp-side [data-gsp-tab="style"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    `), 10_000);
+    check(styleTab, 'missing style tab in player settings');
     await waitFor('the font size input', () => driver.exec(`return !!document.getElementById('gsp-font-size');`), 10_000);
     await driver.exec(`
       const input = document.getElementById('gsp-font-size');
@@ -546,7 +553,28 @@ async function main() {
       const api = window.__gsp.getApi();
       return api && api.masterVolume === 1 ? true : null;
     `), 10_000);
-    return `${frame.width}x${frame.height}, ${ratio.toFixed(2)}% ink, mute toggle ok`;
+    for (const [tab, selector] of [
+      ['layout', '#gsp-vs-mode'],
+      ['cursor', '#gsp-vs-cursor-color'],
+      ['style', '#gsp-vs-font-element'],
+      ['canvas', '#gsp-vs-track'],
+    ]) {
+      const switched = await driver.exec(`
+        const btn = document.querySelector('.gsp-vs-side [data-gsp-tab="' + ${JSON.stringify(tab)} + '"]');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      `);
+      check(switched, `missing studio tab: ${tab}`);
+      const tabState = await waitFor(`studio tab ${tab} content`, () => driver.exec(`
+        const el = document.querySelector(${JSON.stringify(selector)});
+        const side = document.querySelector('.gsp-vs-side');
+        if (!el || !side) return null;
+        return { overflow: side.scrollWidth > side.clientWidth + 1, scrollW: side.scrollWidth, clientW: side.clientWidth };
+      `), 10_000);
+      check(!tabState.overflow, `horizontal overflow in studio tab ${tab}: ${tabState.scrollW} > ${tabState.clientW}`);
+    }
+    return `${frame.width}x${frame.height}, ${ratio.toFixed(2)}% ink, mute + 4 tabs ok`;
   });
 
   await step('three framings', async () => {
