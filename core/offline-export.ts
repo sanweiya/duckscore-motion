@@ -14,6 +14,7 @@ import {
   cursorSmoothingLookahead,
   HORIZONTAL_CAMERA_FOLLOW,
   HORIZONTAL_CAMERA_LEAD_SMOOTH,
+  horizontalScrollBounds,
   layoutVideoCanvas,
   paintVideoFrame,
   scrollFor,
@@ -654,18 +655,18 @@ export async function renderOfflineVideo(options: OfflineExportOptions): Promise
       }
       const targetScrollY = scrollFor(cursor, options.score, layout, scrollY);
       const targetScrollX = scrollXFor(paintCursor, options.score, layout, scrollX);
-      const maxScrollX = Math.max(0, options.score.width * layout.scale - layout.scoreW + 10);
+      const { min: minScrollX, max: maxScrollX } = horizontalScrollBounds(options.score, layout);
       const verticalSmoothing = 1 - Math.exp(-5.5 / options.fps);
       const horizontalSmoothing = 1 - Math.exp(-HORIZONTAL_CAMERA_FOLLOW / options.fps);
       if (layout.horizontal) {
         let target = targetScrollX;
-        if (lastCursorPx !== null && cursorPx !== null && targetScrollX > 0 && targetScrollX < maxScrollX) {
+        if (lastCursorPx !== null && cursorPx !== null && targetScrollX > minScrollX && targetScrollX < maxScrollX) {
           const rawVelocity = (cursorPx - lastCursorPx) * options.fps;
           leadVelocity += (rawVelocity - leadVelocity)
             * (1 - Math.exp(-HORIZONTAL_CAMERA_LEAD_SMOOTH / options.fps));
           target += leadVelocity / HORIZONTAL_CAMERA_FOLLOW;
         }
-        target = Math.min(maxScrollX, Math.max(0, target));
+        target = Math.min(maxScrollX, Math.max(minScrollX, target));
         if (frameIndex === 0) {
           scrollX = target;
           leadVelocity = 0;

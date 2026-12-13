@@ -33,6 +33,7 @@ import {
   DEFAULT_CURSOR_STYLE,
   HORIZONTAL_CAMERA_FOLLOW,
   HORIZONTAL_CAMERA_LEAD_SMOOTH,
+  horizontalScrollBounds,
   layoutVideoCanvas,
   paintVideoFrame,
   renderVideoScore,
@@ -537,6 +538,7 @@ export function VideoStudio(props: VideoStudioProps): any {
           trackName: trackLabel,
           standardNotation: props.notation.standard,
           tablature: props.notation.tab,
+          rasterScale: renderMode === 'horizontal' ? 2.5 : 2,
           scriptFile: props.scriptFile,
           fontDirectory: props.fontDirectory,
         });
@@ -596,6 +598,7 @@ export function VideoStudio(props: VideoStudioProps): any {
       return;
     }
     const horizontal = props.layout.mode === 'horizontal';
+    if (score.layoutMode !== (horizontal ? 'horizontal' : 'page')) return;
     const singleLine = props.layout.mode === 'pageLine';
     const layout = layoutVideoCanvas(canvas.width, canvas.height, score, {
       ...props.studio,
@@ -653,7 +656,7 @@ export function VideoStudio(props: VideoStudioProps): any {
     }
     const targetY = scrollFor(cursor, score, layout, scrollRef.current);
     const baseTargetX = scrollXFor(paintCursor, score, layout, scrollXRef.current);
-    const maxScrollX = Math.max(0, score.width * layout.scale - layout.scoreW + 10);
+    const { min: minScrollX, max: maxScrollX } = horizontalScrollBounds(score, layout);
     if (immediate) {
       scrollRef.current = targetY;
       scrollXRef.current = baseTargetX;
@@ -665,13 +668,13 @@ export function VideoStudio(props: VideoStudioProps): any {
       // the cursor settles around the center instead of permanently right of it.
       const smoothing = 1 - Math.exp(-HORIZONTAL_CAMERA_FOLLOW * dt);
       let target = baseTargetX;
-      if (cursorPx !== null && lastCursorPxRef.current !== null && baseTargetX > 0 && baseTargetX < maxScrollX) {
+      if (cursorPx !== null && lastCursorPxRef.current !== null && baseTargetX > minScrollX && baseTargetX < maxScrollX) {
         const rawVelocity = (cursorPx - lastCursorPxRef.current) / dt;
         leadVelocityRef.current += (rawVelocity - leadVelocityRef.current)
           * (1 - Math.exp(-HORIZONTAL_CAMERA_LEAD_SMOOTH * dt));
         target += leadVelocityRef.current / HORIZONTAL_CAMERA_FOLLOW;
       }
-      target = clamp(target, 0, maxScrollX);
+      target = clamp(target, minScrollX, maxScrollX);
       scrollXRef.current += (target - scrollXRef.current) * smoothing;
       scrollRef.current = 0;
       lastCursorPxRef.current = cursorPx;

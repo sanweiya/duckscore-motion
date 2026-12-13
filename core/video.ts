@@ -46,6 +46,7 @@ export interface VideoScore {
   tiles: VideoTile[];
   width: number;
   height: number;
+  layoutMode: 'page' | 'horizontal';
   beats: Map<string, VideoBeatBounds>;
   /**
    * One band per staff system, in surface order. A page layout paints one SVG
@@ -118,6 +119,8 @@ export interface VideoScoreOptions {
   trackName: string;
   standardNotation: boolean;
   tablature: boolean;
+  /** Target rasterization multiplier for SVG tiles; automatically capped for long scores. */
+  rasterScale?: number;
   scriptFile: string;
   fontDirectory: string;
 }
@@ -529,17 +532,32 @@ export async function renderVideoScore(
         y,
         w,
         h,
-        // Centered SMuFL glyphs (clef, time signature, rests) extend to the
-        // left of their anchor. Give every tile a transparent gutter so those
-        // paths are not clipped by the SVG viewport.
-        svg: prepareTileSvg(serialized, TILE_PADDING, options.layoutMode === 'horizontal' ? 2 : 1),
+        svg: serialized,
       });
     }
+    const desiredScale = options.rasterScale ?? 2;
+    let maxDim = 1;
+    let totalArea = 0;
+    for (const entry of pending) {
+      const tw = entry.w + TILE_PADDING * 2;
+      const th = entry.h + TILE_PADDING * 2;
+      if (tw > maxDim) maxDim = tw;
+      if (th > maxDim) maxDim = th;
+      totalArea += tw * th;
+    }
+    // Cap decoded bitmap memory (~48M px ≈ 192 MB RGBA) and GPU texture dimension (8192 px)
+    // so long 300-bar scores never OOM while normal scores render crisp at 2x-2.5x for HiDPI/1080p/4K.
+    const areaCap = totalArea > 0 ? Math.sqrt(48_000_000 / totalArea) : 1;
+    const dimCap = 8192 / maxDim;
+    const rasterScale = Math.max(1, Math.min(desiredScale, areaCap, dimCap));
+
     const tiles: VideoTile[] = [];
     const RASTERIZE_BATCH = 8;
     for (let start = 0; start < pending.length; start += RASTERIZE_BATCH) {
       const batch = pending.slice(start, start + RASTERIZE_BATCH);
-      const images = await Promise.all(batch.map((entry) => svgToImage(entry.svg, fontCss)));
+      const images = await Promise.all(
+        batch.map((entry) => svgToImage(prepareTileSvg(entry.svg, TILE_PADDING, rasterScale), fontCss)),
+      );
       for (let i = 0; i < batch.length; i++) {
         tiles.push({
           image: images[i],
@@ -692,6 +710,7 @@ export async function renderVideoScore(
       tiles,
       width,
       height,
+      layoutMode: options.layoutMode === 'horizontal' ? 'horizontal' : 'page',
       beats,
       systems,
       title: options.title || score.title || '',
@@ -851,8 +870,9 @@ export function layoutVideoCanvas(
   const singleLine = !horizontal && options.singleLine === true;
   // Both single-line framings fit the line by height and zoom with the camera.
   const zoom = horizontal ? Math.min(4, Math.max(0.1, options.zoom ?? 1)) : 1;
+  const shortEdge = Math.min(width, height);
   const marginX = showMargins ? Math.round(width * 0.052) : 0;
-  const headerH = showHeader ? Math.round(height * 0.145) : 0;
+  const headerH = showHeader ? Math.round(shortEdge * 0.145) : 0;
   // Without a header the paper still needs a top margin; with a header the
   // header itself provides that separation.
   const scoreTop = showHeader ? headerH : (showMargins ? marginX : 0);
@@ -1137,27 +1157,50 @@ export function paintVideoFrame(
 
   if (showHeader) {
     // Keep every header line clear of the right-hand "SCORE PLAYER" column.
-    const rightReserve = Math.round(width * 0.135);
+    // On portrait ratios (e.g. 9:16), scale header typography from shortEdge * 1.333
+    // so title/credits remain legible instead of shrinking to half size.
+    const shortEdge = Math.min(width, height);
+    const headerScaleRef = Math.max(width, Math.round(shortEdge * 1.333));
+    const badgePx = Math.max(9, Math.round(headerScaleRef * 0.0105));
+    const badgeFont = `600 ${badgePx}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
+    ctx.font = badgeFont;
+    const badgeWidth = ctx.measureText('SCORE PLAYER').width;
+    const rightReserve = Math.ceil(badgeWidth + Math.max(12, Math.round(shortEdge * 0.025)));
+    const maxHeaderTextW = Math.max(80, width - insetX * 2 - rightReserve);
+
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = palette.title;
-    ctx.font = `600 ${fontPx(score.fonts?.title?.size, width, 0.022)}px ${fontStack(score.fonts?.title?.family, 'ui-serif, Georgia, "Times New Roman", serif')}`;
-    const title = truncateCached(ctx, ctx.font, score.title || frame.trackLabel || 'Untitled score', Math.max(120, width - insetX * 2 - rightReserve));
-    ctx.fillText(title, insetX, headerH * 0.45);
+    const titlePx = fontPx(score.fonts?.title?.size, headerScaleRef, 0.022);
+    ctx.font = `600 ${titlePx}px ${fontStack(score.fonts?.title?.family, 'ui-serif, Georgia, "Times New Roman", serif')}`;
+    const title = truncateCached(ctx, ctx.font, score.title || frame.trackLabel || 'Untitled score', maxHeaderTextW);
+    const titleBaseline = Math.max(titlePx + Math.round(headerH * 0.08), headerH * 0.45);
+    ctx.fillText(title, insetX, titleBaseline);
 
     ctx.fillStyle = palette.subtitle;
-    ctx.font = `${fontPx(score.fonts?.subtitle?.size, width, 0.0105)}px ${fontStack(score.fonts?.subtitle?.family, 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif')}`;
+    const subtitlePx = fontPx(score.fonts?.subtitle?.size, headerScaleRef, 0.0105);
+    ctx.font = `${subtitlePx}px ${fontStack(score.fonts?.subtitle?.family, 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif')}`;
     const subtitle = [score.subtitle, score.artist, score.album].filter(Boolean).join('  ·  ');
-    if (subtitle) ctx.fillText(truncateCached(ctx, ctx.font, subtitle, Math.max(120, width - insetX * 2 - rightReserve)), insetX, headerH * 0.69);
+    const subtitleBaseline = Math.max(titleBaseline + Math.round(subtitlePx * 1.35), headerH * 0.69);
+    if (subtitle && subtitleBaseline <= headerH - 4) {
+      ctx.fillText(truncateCached(ctx, ctx.font, subtitle, maxHeaderTextW), insetX, subtitleBaseline);
+    }
     if (score.credits) {
       ctx.fillStyle = palette.credits;
-      ctx.font = `${fontPx(score.fonts?.info?.size, width, 0.009)}px ${fontStack(score.fonts?.info?.family, 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif')}`;
-      ctx.fillText(truncateCached(ctx, ctx.font, score.credits, Math.max(120, width - insetX * 2 - rightReserve)), insetX, headerH * 0.87);
+      const creditsPx = fontPx(score.fonts?.info?.size, headerScaleRef, 0.009);
+      ctx.font = `${creditsPx}px ${fontStack(score.fonts?.info?.family, 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif')}`;
+      const creditsBaseline = Math.max(
+        (subtitle ? subtitleBaseline : titleBaseline) + Math.round(creditsPx * 1.35),
+        headerH * 0.87,
+      );
+      if (creditsBaseline <= headerH - 2) {
+        ctx.fillText(truncateCached(ctx, ctx.font, score.credits, maxHeaderTextW), insetX, creditsBaseline);
+      }
     }
 
     ctx.textAlign = 'right';
     ctx.fillStyle = palette.accentText;
-    ctx.font = `600 ${Math.round(width * 0.0105)}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
-    ctx.fillText('SCORE PLAYER', width - insetX, headerH * 0.42);
+    ctx.font = badgeFont;
+    ctx.fillText('SCORE PLAYER', width - insetX, Math.max(headerH * 0.42, badgePx + 6));
     ctx.textAlign = 'left';
   }
 
@@ -1186,25 +1229,25 @@ export function paintVideoFrame(
   ctx.clip();
 
   const contentW = score.width * scale;
-  const contentH = score.height * scale;
+  const hBounds = horizontalScrollBounds(score, layout);
   const drawX = horizontal
     ? (contentW <= scoreW
         ? marginX + (scoreW - contentW) / 2
-        : marginX - (frame.scrollX ?? 0))
+        : marginX - (frame.scrollX ?? hBounds.min))
     : marginX + (scoreW - contentW) / 2;
+  const horizStaffCenter = score.creditAnchor
+    ? (score.creditAnchor.top + score.creditAnchor.bottom) / 2
+    : score.height / 2;
   const drawY = horizontal
-    ? scoreTop + Math.max(0, (scoreH - contentH) / 2) - frame.scrollY
+    ? scoreTop + scoreH / 2 - horizStaffCenter * scale - frame.scrollY
     : scoreTop - frame.scrollY;
 
   let bandClipped = false;
+  let tilesToDraw = score.tiles;
   if (singleLine) {
-    // Show one staff system: clip the score to its rendered partial so the
-    // neighbouring lines (and their text) are not visible. The camera already
-    // placed the band at a fixed screen position, so switching lines is a plain
-    // cut with no scrolling between them. Only the tiles are clipped: the
-    // playhead keeps its usual overshoot into the empty paper above/below.
-    // Without a cursor (the very end of the score) the caller passes the line
-    // that was last shown, so the clip cannot fall back to a caption partial.
+    // Show one staff system: prefer rendering only that system's tiles with
+    // their transparent TILE_PADDING gutter intact so overhanging stems/slurs
+    // are never sliced; fall back to rect clipping if no tile matched.
     const bandSystemTop = frame.systemTop !== undefined
       ? frame.systemTop
       : frame.cursor
@@ -1212,17 +1255,27 @@ export function paintVideoFrame(
         : null;
     const band = systemBand(score, bandSystemTop);
     if (band) {
-      const bandTop = drawY + band.top * scale;
-      const bandBottom = drawY + band.bottom * scale;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, bandTop, width, Math.max(1, bandBottom - bandTop));
-      ctx.clip();
-      bandClipped = true;
+      const matched = score.tiles.filter((tile) =>
+        Math.abs((tile.y + TILE_PADDING) - band.top) <= 2
+        && Math.abs((tile.y + tile.h - TILE_PADDING) - band.bottom) <= 2,
+      );
+      if (matched.length > 0) {
+        tilesToDraw = matched;
+      } else {
+        const bandTop = drawY + band.top * scale;
+        const bandBottom = drawY + band.bottom * scale;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, bandTop, width, Math.max(1, bandBottom - bandTop));
+        ctx.clip();
+        bandClipped = true;
+      }
     }
   }
 
-  for (const tile of score.tiles) {
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  for (const tile of tilesToDraw) {
     const x = drawX + tile.x * scale;
     const y = drawY + tile.y * scale;
     const w = tile.w * scale;
@@ -1286,7 +1339,7 @@ export function paintVideoFrame(
           // higher zoom levels, and the mark must not open off-canvas. A score
           // narrower than the frame is centred instead of panned, so there the
           // partial edge is already the right answer.
-          const visibleRight = contentW > scoreW ? scoreW / scale : Number.POSITIVE_INFINITY;
+          const visibleRight = contentW > scoreW ? (hBounds.min + scoreW) / scale : Number.POSITIVE_INFINITY;
           creditLeft = surfaceX(Math.min(creditAnchor.firstTileRight, visibleRight)) - creditWidth - 4 * unit;
           creditTop = surfaceY(creditAnchor.top) - creditHeight - gap * 2;
         }
@@ -1482,6 +1535,25 @@ export function systemBand(score: VideoScore, systemTop: number | null): VideoSy
   return nearest;
 }
 
+export function horizontalScrollBounds(
+  score: VideoScore,
+  layout: VideoCanvasLayout,
+): { min: number; max: number } {
+  if (!layout.horizontal) return { min: 0, max: 0 };
+  const contentW = score.width * layout.scale;
+  if (contentW <= layout.scoreW) return { min: 0, max: 0 };
+  const rawMax = contentW - layout.scoreW;
+  // Trim the transparent TILE_PADDING gutter (keeping 8 surface px on each
+  // side for overhanging clefs/glyphs) so zoomed horizontal layouts do not
+  // open with a wide blank left margin or overshoot empty space at the end.
+  const trim = Math.max(0, (TILE_PADDING - 8) * layout.scale);
+  if (rawMax <= trim * 2) {
+    const mid = rawMax / 2;
+    return { min: mid, max: mid };
+  }
+  return { min: trim, max: rawMax - trim };
+}
+
 export function scrollFor(cursor: CursorFrame | null, score: VideoScore, layout: VideoCanvasLayout, current: number): number {
   if (layout.horizontal) return 0;
   if (layout.singleLine) {
@@ -1489,12 +1561,18 @@ export function scrollFor(cursor: CursorFrame | null, score: VideoScore, layout:
     // middle of `lineAlignedBounds` (the staff lines of both the standard and
     // tab staves), not the top of the line's box: symbols above the staff must
     // not shift the notation from line to line.
-    if (!cursor) return current;
+    if (!cursor) {
+      if (current === 0 && score.creditAnchor) {
+        const center = (score.creditAnchor.top + score.creditAnchor.bottom) / 2;
+        return center * layout.scale - layout.scoreH / 2;
+      }
+      return current;
+    }
     const staffCenter = cursor.bounds.systemTop + cursor.bounds.systemH / 2;
     return staffCenter * layout.scale - layout.scoreH / 2;
   }
   if (!cursor) return current;
-  const target = cursor.bounds.systemTop * layout.scale + layout.scoreTop - layout.scoreH * 0.38;
+  const target = cursor.bounds.systemTop * layout.scale - layout.scoreH * 0.38;
   const max = Math.max(0, score.height * layout.scale - layout.scoreH + 10);
   return Math.min(max, Math.max(0, target));
 }
@@ -1502,8 +1580,8 @@ export function scrollFor(cursor: CursorFrame | null, score: VideoScore, layout:
 /** Horizontal camera: keep the playhead centered once playback is under way. */
 export function scrollXFor(cursor: CursorFrame | null, score: VideoScore, layout: VideoCanvasLayout, current = 0): number {
   if (!layout.horizontal) return 0;
-  if (!cursor) return current;
+  const { min, max } = horizontalScrollBounds(score, layout);
+  if (!cursor) return Math.min(max, Math.max(min, current));
   const target = cursor.x * layout.scale - layout.scoreW * 0.5;
-  const max = Math.max(0, score.width * layout.scale - layout.scoreW + 10);
-  return Math.min(max, Math.max(0, target));
+  return Math.min(max, Math.max(min, target));
 }

@@ -584,9 +584,12 @@ async function main() {
         window.__gsp.setLayout(Object.assign({}, window.__gsp.getLayout(), { mode: ${JSON.stringify(mode)} }));
         return true;
       `);
+      await sleep(320);
       const sample = await waitFor(`a repaint in ${mode}`, async () => {
-        const current = await driver.exec(`return window.__gsp.getLayout().mode;`);
-        if (current !== mode) return null;
+        const ready = await driver.exec(`
+          return window.__gsp.getLayout().mode === ${JSON.stringify(mode)} && !document.querySelector('.gsp-vs-overlay');
+        `);
+        if (!ready) return null;
         const painted = await canvasInk(driver);
         return painted && painted.opaque > painted.total * 0.9 && painted.ink > 0 ? painted : null;
       }, 30_000);

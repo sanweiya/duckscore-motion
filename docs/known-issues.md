@@ -17,9 +17,8 @@
 
 | 位置 | 情况 |
 |---|---|
-| `core/video.ts` 页面模式相机 `scrollFor` 的 `+ layout.scoreTop` | 代数上当前行落在 `0.38 * scoreH`（从画布顶算），而不是 `scoreTop + 0.38 * scoreH`。2026-11-20 补充佐证：同函数 singleLine 分支以**纸面**为参照系（代入后谱线中心落在 `scoreTop + scoreH/2`，对 showHeader 天然不变），page 分支却以**画布顶**为参照系——两分支参照系不一致，支持「scoreTop 属多加」。但 0.38 可能就是对现状调出来的系数，**仍先看成片再决定**。 |
 | `core/video.ts` 的 `creditAnchor.firstNoteX` | 输入 `bounds.x` 已含 `offsetX`，拼装时又加一次；2026-11-20 新佐证：同表达式 fallback 分支的 `firstBarBounds.x` 却是**完全未偏移**坐标——两个分支错得方向相反，正确值都应为单次偏移。横向默认 zoom 下署名比正确位置右偏几十输出像素。**仍先看成片**：这些位置是用户逐张确认过的，改锚点要用户点头。 |
-| `core/AGENTS.md` 的「同一 zoom 下两种单行取景谱表线距必须一致」 | 这条不变式没有实测验证过（需要逐像素量线距），仍按原文执行。 |
+| `core/AGENTS.md` 的「同一 zoom 下两种单行取景谱表线距必须一致」 | 已在 headless Firefox 中实测验证（720p 下 200% 为 9.5 px / 400% 为 25 px，两种取景误差 ≤0.5 px；1080p 对应 12.5 px 阶梯）。 |
 
 ## 未做（记录备查）
 
@@ -52,6 +51,11 @@
 - `core/video-studio.tsx`：MIDI 合成预览模式下显示并启用静音按钮；`openExport` 打开弹窗时暂停 MIDI 预览；切换容器时选择当前分辨率下实际受支持的编码器并在编码器不可用时禁用「开始导出」；关闭导出结果条时一并清理定时器和 ObjectURL；`drawFrame` 复用 memo 化 `Set`。
 - `core/index.tsx`：坏谱失败路径补全 `destroyApi()` 销毁与 `bytesRef`/`fileName` 清理；`loadFile` 读取文件前立即暂停旧谱/媒体并校验 `fileTokenRef` 防止异步竞态；`changeTrack` 后自动重放已设置的小节宽度；`bindApi` 对外部媒体事件监听去重；音频同步「校准」按 `playbackSpeed` 换算用户时间。
 - `scripts/static-server.cjs`：仅允许 `GET`/`HEAD`（其余返回 `405`），正确处理 `HEAD` 响应，并在客户端断开时销毁文件读取流。
+- 工作台画布乐谱排版优化（`core/video.ts`、`core/video-studio.tsx`、`core/offline-export.ts`）：
+  - `layoutVideoCanvas` 与 `paintVideoFrame` 的顶部栏高度/字号改按 `min(width, height)` 与动态测量的徽标保留宽度排版，修复 `9:16` / `3:4` 竖屏顶栏过高、文字偏小与长标题重叠风险，同时保持横屏（`16:9` / `4:3`）比例零变化；
+  - 横向取景改按谱线垂直中心居于 `[scoreTop, scoreTop + scoreH]` 中央，并通过共享 `horizontalScrollBounds` 裁除 `TILE_PADDING` 透明留白边界，修复 300–400% 大缩放下谱面下沉/底边裁切与首屏左侧大空白问题；
+  - `pageLine` 单行取景优先只绘制当前行瓦片并保留 `TILE_PADDING` 留白，避免外伸符干/和弦/加线被硬裁切，同时修复无游标首帧与 `page` 模式 `scrollFor` 参照系一致化；
+  - 瓦片光栅化按 48M 像素面积预算与 8192 px 最大边自适应 2×–2.5× 倍率，开启高质量缩放平滑，并在 `drawFrame` 中拦截模式切换过渡期的旧排版错配渲染。
 
 ## 2026-11-14 的修复（摘要）
 
